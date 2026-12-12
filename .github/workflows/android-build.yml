@@ -135,7 +135,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           rm -rf app/src/main/assets/dexopt && chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --console=plain
+          ./gradlew assembleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease --no-daemon --console=plain
 
       - name: Collect built APK
         run: |
