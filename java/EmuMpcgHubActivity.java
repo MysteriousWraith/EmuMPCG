@@ -67,7 +67,7 @@ public class EmuMpcgHubActivity extends Activity {
     private static final int GREEN_OK = Color.parseColor("#10B981");
     private static final int AMBER_WARN = Color.parseColor("#F59E0B");
     private static final int RED_HOT = Color.parseColor("#EF4444");
-    private static final int CURRENT_VERSION_CODE = 26;
+    private static final int CURRENT_VERSION_CODE = 31;
 
     private LinearLayout contentContainer;
     private LinearLayout bottomNavBar;
@@ -94,14 +94,14 @@ public class EmuMpcgHubActivity extends Activity {
         brandCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
-        title.setText("EmuMPCG v2.6");
+        title.setText("EmuMPCG v3.1 Lite");
         title.setTextColor(NEON_CYAN);
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         brandCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Консольный Хаб • POCO F6 Pro Edition");
+        subtitle.setText("Консольный Хаб • NeuralScale Lite • Быстрые обновления");
         subtitle.setTextColor(TEXT_MUTED);
         subtitle.setTextSize(11);
         brandCol.addView(subtitle);
@@ -224,6 +224,17 @@ public class EmuMpcgHubActivity extends Activity {
     // TAB 0: First-Run Wizard + 3 POCO F6 Thermal Profiles + Presets
     // -----------------------------------------------------------------------
     private void renderPresetsTab() {
+
+        // Lite Mode: In-App 1-Time Runtime Downloader (imagefs + Proton 11)
+        LinearLayout rtCard = makeCard(AMBER_WARN);
+        rtCard.addView(makeTitle("⚡ Загрузка ядра Lite (1 раз)", AMBER_WARN));
+        rtCard.addView(makeMuted("APK весит ~35-50 МБ. Скачай imagefs и Proton 11 один раз — они сохранятся при всех будущих обновлениях EmuMPCG."));
+        LinearLayout rtBox = new LinearLayout(this);
+        rtBox.setOrientation(LinearLayout.VERTICAL);
+        renderRuntimeDownloaderList(rtBox);
+        rtCard.addView(rtBox);
+        contentContainer.addView(rtCard);
+
         LinearLayout wizCard = makeCard(NEON_PURPLE);
         wizCard.addView(makeTitle("Мастер первого запуска (3 шага)", NEON_CYAN));
         wizCard.addView(makeMuted("Быстрая настройка POCO F6 под максимальный FPS без копания в десятках меню."));
@@ -254,7 +265,7 @@ public class EmuMpcgHubActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         int[] fpsModes = {45, 60, 120};
-        String[] labels = {"Тихий 45→90", "Баланс 60", "Турбо 120"};
+        String[] labels = {"SGSR 2 • 45", "FSR 3.1 • 60", "Турбо • 120"};
         int[] colors = {GREEN_OK, NEON_CYAN, AMBER_WARN};
         for (int i = 0; i < fpsModes.length; i++) {
             final int fps = fpsModes[i];
@@ -315,11 +326,92 @@ public class EmuMpcgHubActivity extends Activity {
         }
     }
 
+
+    private void renderRuntimeDownloaderList(LinearLayout box) {
+        box.removeAllViews();
+        File rtDir = getExternalFilesDir("runtime");
+        if (rtDir != null && !rtDir.exists()) rtDir.mkdirs();
+        try {
+            JSONArray files = new JSONObject(readAsset("emumpcg_runtime_urls.json")).optJSONArray("files");
+            if (files == null || files.length() == 0) {
+                box.addView(makeMuted("✓ Все файлы ядра уже встроены или ссылки не требуются."));
+                return;
+            }
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject item = files.getJSONObject(i);
+                final String fn = item.getString("filename");
+                final String url = item.getString("url");
+                File target = new File(rtDir, fn);
+                boolean ready = target.exists() && target.length() > 1024 * 1024;
+                String label = ready
+                        ? String.format(Locale.US, "✓ %s (%.0f МБ — готово)", fn, target.length() / (1024.0 * 1024.0))
+                        : "↓ Скачать " + fn;
+                Button b = makeButton(label, ready ? BG_ELEVATED : AMBER_WARN, ready ? GREEN_OK : BG_OLED);
+                b.setTextSize(11);
+                b.setOnClickListener(v -> downloadRuntimeFile(url, fn, b));
+                box.addView(b);
+            }
+        } catch (Exception e) {
+            box.addView(makeMuted("Список ядра: " + e.getMessage()));
+        }
+    }
+
+    private void downloadRuntimeFile(String urlStr, String fileName, Button btn) {
+        btn.setEnabled(false);
+        btn.setText("Подключение...");
+        new Thread(() -> {
+            try {
+                File dir = getExternalFilesDir("runtime");
+                if (dir != null && !dir.exists()) dir.mkdirs();
+                File tmp = new File(dir, fileName + ".part");
+                File out = new File(dir, fileName);
+                HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/3.1-Lite");
+                conn.setInstanceFollowRedirects(true);
+                long total = conn.getContentLengthLong();
+                long downloaded = 0;
+                long lastUi = 0;
+                try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        fos.write(buf, 0, n);
+                        downloaded += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastUi > 400) {
+                            lastUi = now;
+                            final long dlMb = downloaded / (1024 * 1024);
+                            final long totMb = total > 0 ? total / (1024 * 1024) : 0;
+                            runOnUiThread(() -> btn.setText(totMb > 0
+                                    ? "Скачивание " + fileName + ": " + dlMb + " / " + totMb + " МБ"
+                                    : "Скачивание " + fileName + ": " + dlMb + " МБ..."));
+                        }
+                    }
+                }
+                if (out.exists()) out.delete();
+                tmp.renameTo(out);
+                final long finalMb = out.length() / (1024 * 1024);
+                runOnUiThread(() -> {
+                    btn.setEnabled(true);
+                    styleButton(btn, BG_ELEVATED, GREEN_OK);
+                    btn.setText("✓ " + fileName + " (" + finalMb + " МБ — готово)");
+                    Toast.makeText(this, "✓ Ядро загружено: " + fileName, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    btn.setEnabled(true);
+                    btn.setText("Ошибка — повторить " + fileName);
+                    Toast.makeText(this, "Ошибка загрузки: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
     private void writeDxvkConfToDir(File dir, int maxFps, String fileName) {
         try {
             if (!dir.exists()) dir.mkdirs();
             File out = new File(dir, fileName);
-            String conf = "# EmuMPCG v2.6 POCO F6 (Snapdragon 8s Gen 3 / Adreno 735)\n"
+            String conf = "# EmuMPCG v3.1 Lite POCO F6 (Snapdragon 8s Gen 3 / Adreno 735)\n"
                     + "dxvk.enableAsync = True\n"
                     + "dxvk.numCompilerThreads = 4\n"
                     + (maxFps < 120 ? "dxvk.maxFrameRate = " + maxFps + "\n" : "dxvk.maxFrameRate = 0\n")
@@ -339,7 +431,7 @@ public class EmuMpcgHubActivity extends Activity {
         try {
             File out = new File(gameDir, "launch_emumpcg.bat");
             String bat = "@echo off\r\n"
-                    + "rem EmuMPCG v2.6 Fast Launcher\r\n"
+                    + "rem EmuMPCG v3.1 Lite Fast Launcher\r\n"
                     + "set DXVK_ASYNC=1\r\n"
                     + "set DXVK_HUD=none\r\n"
                     + "start \"\" \"" + exeName + "\" -dx11 -novid\r\n";
@@ -513,7 +605,7 @@ public class EmuMpcgHubActivity extends Activity {
                 String imgUrl = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + appId + "/header.jpg";
                 File out = new File(getStorageDir("Covers"), safeFileName(gameName) + ".jpg");
                 HttpURLConnection conn = (HttpURLConnection) new URL(imgUrl).openConnection();
-                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.6");
+                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/3.1-Lite");
                 try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(out)) {
                     byte[] buf = new byte[8192];
                     int n;
@@ -999,9 +1091,9 @@ public class EmuMpcgHubActivity extends Activity {
 
         // 4. Auto-Updater
         LinearLayout updCard = makeCard(NEON_PURPLE);
-        updCard.addView(makeTitle("Обновления EmuMPCG (v2.6)", NEON_CYAN));
+        updCard.addView(makeTitle("Обновления EmuMPCG (v3.1 Lite)", NEON_CYAN));
         updCard.addView(makeMuted("Проверяет свежий релиз на GitHub MysteriousWraith/EmuMPCG."));
-        TextView updOut = makeBody("Текущая сборка: v2.6.0 (build " + CURRENT_VERSION_CODE + ")");
+        TextView updOut = makeBody("Текущая сборка: v3.1.0-Lite (build " + CURRENT_VERSION_CODE + ")");
         Button updBtn = makeButton("Проверить обновления", NEON_PURPLE, TEXT_PRIMARY);
         updBtn.setOnClickListener(v -> checkUpdates(updOut, updCard));
         updCard.addView(updBtn);
@@ -1037,8 +1129,8 @@ public class EmuMpcgHubActivity extends Activity {
             }
             float endTemp = getBatteryTempC();
             long score = ops.get() / 10000L;
-            String rec = endTemp >= 41.0f ? "Рекомендация: Тихий 45→90 FPS (Win-FG)"
-                    : (endTemp >= 37.5f ? "Рекомендация: Баланс 60 FPS" : "Рекомендация: Турбо 120 FPS / любой режим");
+            String rec = endTemp >= 41.0f ? "Рекомендация: SGSR 2 • 45 FPS (Win-FG)"
+                    : (endTemp >= 37.5f ? "Рекомендация: FSR 3.1 • 60 FPS" : "Рекомендация: Турбо • 120 FPS / любой режим");
             runOnUiThread(() -> {
                 btn.setEnabled(true);
                 btn.setText("Повторить тест CPU");
@@ -1179,7 +1271,7 @@ public class EmuMpcgHubActivity extends Activity {
             try {
                 File out = new File(getStorageDir(subDir), fileName);
                 HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.6");
+                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/3.1-Lite");
                 conn.setInstanceFollowRedirects(true);
                 try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(out)) {
                     byte[] buf = new byte[16384];
@@ -1247,7 +1339,7 @@ public class EmuMpcgHubActivity extends Activity {
 
     private String httpGet(String urlStr) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-        conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.6");
+        conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/3.1-Lite");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(12000);
         StringBuilder sb = new StringBuilder();

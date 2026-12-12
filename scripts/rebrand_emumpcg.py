@@ -6,8 +6,11 @@ import xml.etree.ElementTree as ET
 
 ENGINE_DIR = "engine"
 APP_GRADLE = os.path.join(ENGINE_DIR, "app", "build.gradle")
+APP_GRADLE_KTS = os.path.join(ENGINE_DIR, "app", "build.gradle.kts")
 SETTINGS_GRADLE = os.path.join(ENGINE_DIR, "settings.gradle")
+SETTINGS_GRADLE_KTS = os.path.join(ENGINE_DIR, "settings.gradle.kts")
 ROOT_GRADLE = os.path.join(ENGINE_DIR, "build.gradle")
+ROOT_GRADLE_KTS = os.path.join(ENGINE_DIR, "build.gradle.kts")
 RES_DIR = os.path.join(ENGINE_DIR, "app", "src", "main", "res")
 ASSETS_DIR = os.path.join(ENGINE_DIR, "app", "src", "main", "assets")
 JAVA_DIR = os.path.join(ENGINE_DIR, "app", "src", "main", "java")
@@ -18,29 +21,40 @@ def patch_maven_mirror(path: str):
         return
     txt = open(path, encoding="utf-8").read()
     mirror = 'maven { url "https://maven-central.storage-download.googleapis.com/maven2" }'
-    if mirror not in txt and "mavenCentral()" in txt:
+    if path.endswith(".kts"):
+        mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }'
+    if "maven-central.storage-download.googleapis.com" not in txt and "mavenCentral()" in txt:
         txt = txt.replace("mavenCentral()", f"{mirror}\n        mavenCentral()")
         open(path, "w", encoding="utf-8").write(txt)
 
 
-patch_maven_mirror(SETTINGS_GRADLE)
-patch_maven_mirror(ROOT_GRADLE)
+for p in (SETTINGS_GRADLE, SETTINGS_GRADLE_KTS, ROOT_GRADLE, ROOT_GRADLE_KTS):
+    patch_maven_mirror(p)
 
 # ---------------------------------------------------------------------------
-# 1. Patch app/build.gradle (applicationId, versionCode 26, signing, flavor)
+# 1. Patch app/build.gradle (applicationId, versionCode 31, signing, flavor)
 # ---------------------------------------------------------------------------
-assert os.path.exists(APP_GRADLE), f"Missing {APP_GRADLE}"
-gradle = open(APP_GRADLE, encoding="utf-8").read()
+gradle_path = APP_GRADLE if os.path.exists(APP_GRADLE) else APP_GRADLE_KTS
+assert os.path.exists(gradle_path), f"Missing app/build.gradle(.kts)"
+is_kts = gradle_path.endswith(".kts")
+gradle = open(gradle_path, encoding="utf-8").read()
 
-gradle = re.sub(r'applicationId\s*=?\s*["\'][^"\']+["\']', 'applicationId "com.emumpcg.launcher"', gradle)
-gradle = re.sub(r'applicationIdSuffix\s*=?\s*["\'][^"\']+["\']', '// applicationIdSuffix removed for EmuMPCG', gradle)
-gradle = re.sub(r'versionCode\s*=?\s*\d+', 'versionCode 26', gradle, count=1)
-gradle = re.sub(r'versionName\s*=?\s*["\'][^"\']+["\']', 'versionName "2.6.0-EmuMPCG-Bionic"', gradle, count=1)
+if is_kts:
+    gradle = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.emumpcg.launcher"', gradle)
+    gradle = re.sub(r'applicationIdSuffix\s*=\s*"[^"]+"', '// applicationIdSuffix removed', gradle)
+    gradle = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 31', gradle, count=1)
+    gradle = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "3.1.0-EmuMPCG-Lite"', gradle, count=1)
+else:
+    gradle = re.sub(r'applicationId\s*=?\s*["\'][^"\']+["\']', 'applicationId "com.emumpcg.launcher"', gradle)
+    gradle = re.sub(r'applicationIdSuffix\s*=?\s*["\'][^"\']+["\']', '// applicationIdSuffix removed for EmuMPCG', gradle)
+    gradle = re.sub(r'versionCode\s*=?\s*\d+', 'versionCode 31', gradle, count=1)
+    gradle = re.sub(r'versionName\s*=?\s*["\'][^"\']+["\']', 'versionName "3.1.0-EmuMPCG-Lite"', gradle, count=1)
 
 gradle = gradle.replace("Untitled.jks", "release-signing.jks")
 gradle = re.sub(r'signingConfig\s*=?\s*signingConfigs\.\w+', '// replaced by EmuMPCG signingConfig', gradle)
 
-signing_snippet = '''
+if not is_kts:
+    signing_snippet = '''
     aaptOptions {
         cruncherEnabled = false
     }
@@ -60,37 +74,36 @@ signing_snippet = '''
         }
     }
 '''
+    if "emumpcgRelease" not in gradle:
+        gradle = re.sub(r'(android\s*\{)', r'\1\n' + signing_snippet, gradle, count=1)
 
-if "emumpcgRelease" not in gradle:
-    gradle = re.sub(r'(android\s*\{)', r'\1\n' + signing_snippet, gradle, count=1)
+    if "buildTypes" in gradle:
+        if re.search(r'release\s*\{', gradle):
+            gradle = re.sub(
+                r'(release\s*\{)',
+                r'\1\n            crunchPngs false\n            if (file("release-signing.jks").exists()) { signingConfig signingConfigs.emumpcgRelease }',
+                gradle,
+                count=1
+            )
+        else:
+            gradle = re.sub(
+                r'(buildTypes\s*\{)',
+                r'\1\n        release {\n            minifyEnabled false\n            crunchPngs false\n            if (file("release-signing.jks").exists()) { signingConfig signingConfigs.emumpcgRelease }\n        }',
+                gradle,
+                count=1
+            )
 
-if "buildTypes" in gradle:
-    if re.search(r'release\s*\{', gradle):
-        gradle = re.sub(
-            r'(release\s*\{)',
-            r'\1\n            crunchPngs false\n            if (file("release-signing.jks").exists()) { signingConfig signingConfigs.emumpcgRelease }',
-            gradle,
-            count=1
-        )
-    else:
-        gradle = re.sub(
-            r'(buildTypes\s*\{)',
-            r'\1\n        release {\n            minifyEnabled false\n            crunchPngs false\n            if (file("release-signing.jks").exists()) { signingConfig signingConfigs.emumpcgRelease }\n        }',
-            gradle,
-            count=1
-        )
+open(gradle_path, "w", encoding="utf-8").write(gradle)
+print("Patched", gradle_path, "-> v3.1.0-EmuMPCG-Lite (versionCode 31)")
 
-open(APP_GRADLE, "w", encoding="utf-8").write(gradle)
-print("Patched app/build.gradle -> v2.6.0-EmuMPCG-Bionic (versionCode 26)")
-
-gradle_task = "assembleRelease"
+gradle_task = ":app:assembleRelease"
 pf_match = re.search(r'productFlavors\s*\{([\s\S]*?)\n\s*\}', gradle)
 if pf_match:
     pf_body = pf_match.group(1)
     flavors = re.findall(r'^\s{4,12}([a-zA-Z0-9_]+)\s*\{', pf_body, flags=re.MULTILINE)
     flavors = [f for f in flavors if f not in ("dimension", "manifestPlaceholders", "resValue", "buildConfigField")]
     chosen = None
-    for pref in ("standard", "vanilla", "normal", "ludashi", "banner", "default"):
+    for pref in ("standard", "vanilla", "normal", "ludashi", "neuralscale", "default"):
         for f in flavors:
             if f.lower() == pref:
                 chosen = f
@@ -100,10 +113,91 @@ if pf_match:
     if not chosen and flavors:
         chosen = flavors[0]
     if chosen:
-        gradle_task = f"assemble{chosen[0].upper() + chosen[1:]}Release"
+        gradle_task = f":app:assemble{chosen[0].upper() + chosen[1:]}Release"
 
 open(os.path.join(ENGINE_DIR, ".emumpcg_gradle_task"), "w", encoding="utf-8").write(gradle_task)
 print("Selected Gradle task:", gradle_task)
+
+
+# ---------------------------------------------------------------------------
+# 1B. LITE MODE: Extract Runtime URLs from Gradle & Disable 780MB Bundling
+# ---------------------------------------------------------------------------
+runtime_urls = []
+seen_files = set()
+url_re = re.compile(r'https://[^\s"\'\)\]]+\.(?:tar\.zst|tzst|txz|tar\.xz|wcp)')
+for g_candidate in (APP_GRADLE, APP_GRADLE_KTS, ROOT_GRADLE, ROOT_GRADLE_KTS):
+    if os.path.exists(g_candidate):
+        g_txt = open(g_candidate, encoding="utf-8", errors="ignore").read()
+        for url in url_re.findall(g_txt):
+            fn = url.rsplit("/", 1)[-1]
+            if fn not in seen_files:
+                seen_files.add(fn)
+                runtime_urls.append({"filename": fn, "url": url})
+
+os.makedirs(ASSETS_DIR, exist_ok=True)
+open(os.path.join(ASSETS_DIR, "emumpcg_runtime_urls.json"), "w", encoding="utf-8").write(
+    json.dumps({"mode": "lite", "version": "3.1.0", "files": runtime_urls}, ensure_ascii=False, indent=2)
+)
+print(f"Lite Mode: Extracted {len(runtime_urls)} runtime download URL(s):", [x["filename"] for x in runtime_urls])
+
+# Disable Gradle auto-download tasks for imagefs/proton so APK stays ~35-50MB
+if not is_kts:
+    disable_dl_snippet = """
+// EmuMPCG v3.1 Lite Mode: skip bundling 780MB imagefs/proton into APK
+tasks.configureEach { t ->
+    def n = t.name.toLowerCase()
+    if (n.contains("download") && (n.contains("imagefs") || n.contains("proton") || n.contains("asset") || n.contains("runtime") || n.contains("wine") || n.contains("zst"))) {
+        t.enabled = false
+    }
+}
+"""
+    g_now = open(gradle_path, encoding="utf-8").read()
+    if "EmuMPCG v3.1 Lite Mode" not in g_now:
+        open(gradle_path, "w", encoding="utf-8").write(g_now + "\n" + disable_dl_snippet)
+        print("Lite Mode: Disabled heavy Gradle asset download tasks")
+
+# Remove any large (>20MB) pre-existing runtime archives in assets/
+for r_root, _, r_files in os.walk(ASSETS_DIR):
+    for r_fn in r_files:
+        if r_fn.endswith((".tar.zst", ".tzst", ".txz", ".tar.xz")):
+            r_fp = os.path.join(r_root, r_fn)
+            if os.path.getsize(r_fp) > 20 * 1024 * 1024:
+                os.remove(r_fp)
+                print("Lite Mode: Removed large bundled asset:", r_fn)
+
+# ---------------------------------------------------------------------------
+# 1C. LITE MODE: Patch TarCompressorUtils / ImageFsInstaller to read runtime/
+# ---------------------------------------------------------------------------
+helper_method = """
+    private static java.io.InputStream emumpcgOpenAssetOrRuntime(android.content.Context ctx, String name) throws java.io.IOException {
+        if (ctx != null && name != null) {
+            java.io.File appDir = ctx.getExternalFilesDir("runtime");
+            if (appDir != null) {
+                java.io.File f1 = new java.io.File(appDir, name);
+                if (f1.exists() && f1.length() > 1024) return new java.io.FileInputStream(f1);
+            }
+            java.io.File f2 = new java.io.File(android.os.Environment.getExternalStorageDirectory(), "EmuMPCG/Runtime/" + name);
+            if (f2.exists() && f2.length() > 1024) return new java.io.FileInputStream(f2);
+        }
+        return ctx.getAssets().open(name);
+    }
+"""
+
+patched_runtime_loaders = 0
+for r_root, _, r_files in os.walk(JAVA_DIR):
+    for r_fn in r_files:
+        if r_fn in ("TarCompressorUtils.java", "ImageFsInstaller.java"):
+            r_fp = os.path.join(r_root, r_fn)
+            j_src = open(r_fp, encoding="utf-8", errors="ignore").read()
+            if ".getAssets().open(" in j_src and "emumpcgOpenAssetOrRuntime" not in j_src:
+                j_new = re.sub(r'(\b[a-zA-Z0-9_]+)\.getAssets\(\)\.open\(', r'emumpcgOpenAssetOrRuntime(\1, ', j_src)
+                last_brace = j_new.rfind("}")
+                if last_brace != -1:
+                    j_new = j_new[:last_brace] + helper_method + "\n}\n"
+                    open(r_fp, "w", encoding="utf-8").write(j_new)
+                    patched_runtime_loaders += 1
+                    print("Lite Mode: Patched external runtime loader in", r_fn)
+print(f"Lite Mode: Total runtime loaders patched: {patched_runtime_loaders}")
 
 # ---------------------------------------------------------------------------
 # 2. Inject EmuMpcgHubActivity.java into engine/app/src/main/java/com/emumpcg/tools/
@@ -113,21 +207,21 @@ if os.path.exists(hub_src):
     hub_dst_dir = os.path.join(JAVA_DIR, "com", "emumpcg", "tools")
     os.makedirs(hub_dst_dir, exist_ok=True)
     shutil.copyfile(hub_src, os.path.join(hub_dst_dir, "EmuMpcgHubActivity.java"))
-    print("Injected com.emumpcg.tools.EmuMpcgHubActivity v2.6 into engine sources")
+    print("Injected com.emumpcg.tools.EmuMpcgHubActivity v3.1 Lite into engine sources")
 
 # ---------------------------------------------------------------------------
-# 3. Bundle EmuMPCG v2.6 POCO F6 Presets, 20-Game DB, Crash Rules & Driver Hub
+# 3. Bundle EmuMPCG v3.0 POCO F6 + NeuralScale Presets, 20-Game DB, Rules & Hub
 # ---------------------------------------------------------------------------
 os.makedirs(ASSETS_DIR, exist_ok=True)
 
 pocof6_presets = {
-    "device": "POCO F6 (Snapdragon 8s Gen 3 / Adreno 735 / 120Hz)",
-    "version": "2.6.0",
+    "device": "POCO F6 (Snapdragon 8s Gen 3 / Adreno 735 / 120Hz) + NeuralScale",
+    "version": "3.1.0-lite",
     "presets": [
         {
-            "id": "pocof6_quiet_framegen",
-            "name": "Тихий FrameGen (до 38°C • 45 → 90 FPS)",
-            "description": "Лок 45 FPS + Win-FG 2x = плавные 90 FPS без троттлинга. Proton ARM64EC + FEXCore Fastest TSO + быстрые ядра X4/A720.",
+            "id": "pocof6_ns_sgsr2_cold",
+            "name": "POCO F6 — Холодный SGSR 2 + Reflex 45/60 FPS",
+            "description": "Snapdragon GSR 2 + Reflex FPS-лимитер + Rootless Anti-Throttling. Минимальный нагрев и идеально ровный фреймтайм.",
             "screenSize": "1280x720",
             "graphicsDriver": "Turnip (Adreno 735)",
             "dxWrapper": "DXVK 2.4+ Async",
@@ -139,14 +233,13 @@ pocof6_presets = {
                 "DXVK_HUD": "none",
                 "DXVK_ASYNC": "1",
                 "DXVK_FRAME_RATE": "45",
-                "FEX_TSOENABLED": "0",
-                "BOX64_DYNAREC_BIGBLOCK": "3"
+                "FEX_TSOENABLED": "0"
             }
         },
         {
-            "id": "pocof6_balance_60",
-            "name": "Баланс (Стабильные 60 FPS • ARM64EC)",
-            "description": "Оптимальный режим без кулера: стабильный фреймтайм, минимум статтеров и умеренный нагрев.",
+            "id": "pocof6_ns_fsr31_xess",
+            "name": "POCO F6 — Баланс FSR 3.1 / XeSS 3.0 (60 FPS)",
+            "description": "Оптимальный режим для Snapdragon 8s Gen 3 по рекомендации NeuralScale: чёткая картинка, Proton 11 ARM64EC, быстрые ядра 3-7.",
             "screenSize": "1280x720",
             "graphicsDriver": "Turnip (Adreno 735)",
             "dxWrapper": "DXVK 2.4+ Async",
@@ -163,9 +256,27 @@ pocof6_presets = {
             }
         },
         {
-            "id": "pocof6_turbo_120",
-            "name": "Турбо с кулером (Максимум • 120 Гц)",
-            "description": "Разблокированный FPS для шутеров и экшенов на Adreno 735 при использовании кулера.",
+            "id": "pocof6_ns_fsr41_lite",
+            "name": "POCO F6 — Качество FSR 4.1.2 Lite GPU (Adreno DP4a)",
+            "description": "Максимальное качество апскейлинга с RTX 2060 DLSS Spoof + 8GB VRAM Fix для Cyberpunk 2077, RDR2, God of War.",
+            "screenSize": "960x544",
+            "graphicsDriver": "Turnip (Adreno 735)",
+            "dxWrapper": "VKD3D-Proton / DXVK",
+            "cpuList": "4-7",
+            "envVars": {
+                "TU_DEBUG": "noconform,sysmem",
+                "WRAPPER_DMAHEAP_CACHE": "1",
+                "WINE_FAST_YIELD": "1",
+                "DXVK_HUD": "none",
+                "DXVK_FRAME_RATE": "40",
+                "VKD3D_CONFIG": "no_upload_hvv",
+                "FEX_TSOENABLED": "0"
+            }
+        },
+        {
+            "id": "pocof6_ns_turbo_120",
+            "name": "POCO F6 — Турбо с кулером (120 Гц + SGSR 2)",
+            "description": "Разблокированный FPS для шутеров и экшенов с внешним кулером.",
             "screenSize": "1280x720",
             "graphicsDriver": "Turnip (Adreno 735)",
             "dxWrapper": "DXVK 2.4+ Async",
@@ -179,24 +290,6 @@ pocof6_presets = {
                 "BOX64_DYNAREC_BIGBLOCK": "3",
                 "BOX64_DYNAREC_FASTROUND": "1",
                 "BOX64_DYNAREC_CALLRET": "1"
-            }
-        },
-        {
-            "id": "pocof6_heavy_dx12",
-            "name": "Тяжёлые DX12 + NeuralScale (40 → 80 FPS)",
-            "description": "960x544 + апскейлинг NeuralScale и VKD3D-Proton для Cyberpunk 2077, God of War, RE4 Remake, Elden Ring.",
-            "screenSize": "960x544",
-            "graphicsDriver": "Turnip (Adreno 735)",
-            "dxWrapper": "VKD3D-Proton",
-            "cpuList": "4-7",
-            "envVars": {
-                "TU_DEBUG": "noconform,sysmem",
-                "WRAPPER_DMAHEAP_CACHE": "1",
-                "WINE_FAST_YIELD": "1",
-                "DXVK_HUD": "none",
-                "DXVK_FRAME_RATE": "40",
-                "VKD3D_CONFIG": "no_upload_hvv",
-                "FEX_TSOENABLED": "0"
             }
         },
         {
@@ -222,28 +315,28 @@ open(os.path.join(ASSETS_DIR, "emumpcg_presets_pocof6.json"), "w", encoding="utf
 )
 
 game_configs = {
-    "version": "2.6.0",
+    "version": "3.1.0-lite",
     "games": [
-        {"title": "GTA V", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "ARM64EC + FEXCore", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "TU_DEBUG=noconform,sysmem, тени Standard, население 50%"},
-        {"title": "GTA IV Complete Edition", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX9)", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "Создать commandline.txt: -nomemrestrict -norestrictions"},
-        {"title": "The Witcher 3", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Запускать DX11-exe (bin/x64/witcher3.exe), HairWorks Off"},
-        {"title": "God of War (2018)", "resolution": "960x544 + NeuralScale", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (35→70 FPS)", "notes": "FSR 2.0 Performance, текстуры Original, 8GB VRAM Fix-Pack"},
-        {"title": "Marvel's Spider-Man Remastered", "resolution": "854x480 + NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (30→60 FPS)", "notes": "Текстуры Low/Med, толпа Very Low, кулер желателен"},
-        {"title": "Skyrim Special Edition", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (60→120 FPS)", "notes": "Если нет голосов — применить XAudio Fix-Pack"},
-        {"title": "Fallout 4", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "Выключить Weapon Debris, включить NTsync"},
-        {"title": "Resident Evil 2 / 4 Remake", "resolution": "960x544 + NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Текстуры 2–3 ГБ, DX12, ядра 4-7"},
-        {"title": "Cyberpunk 2077", "resolution": "854x480 + NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (30→60 FPS)", "notes": "FSR 2.1 Performance, толпа Low, кулер желателен"},
-        {"title": "Metro Exodus", "resolution": "960x544", "driver": "Turnip", "wrapper": "DXVK (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Выбрать DirectX 11 в настройках игры"},
-        {"title": "Dark Souls III / Elden Ring", "resolution": "960x544", "driver": "Turnip", "wrapper": "DXVK / VKD3D", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (35→70 FPS)", "notes": "Запускать оффлайн без EasyAntiCheat"},
-        {"title": "Red Dead Redemption 2", "resolution": "854x480 + NeuralScale", "driver": "Turnip", "wrapper": "Vulkan Native", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (30→60 FPS)", "notes": "API Vulkan, текстуры Medium, 8GB VRAM Fix-Pack"},
-        {"title": "Need for Speed: Most Wanted (2005)", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK (DX9)", "translator": "Box64 Performance", "frameGen": "Off (120 FPS нативно)", "notes": "Поставить Widescreen Fix, тени Medium"},
-        {"title": "Mafia II Classic", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (60→120 FPS)", "notes": "APEX PhysX выключить для 60+ FPS"},
-        {"title": "Dishonored", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Off (90–120 FPS)", "notes": "Идеальная оптимизация на Unreal Engine 3"},
-        {"title": "Subnautica", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "Качество воды Medium, тени Low"},
-        {"title": "S.T.A.L.K.E.R. Anomaly / Gamma", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK (DX11)", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "DX11 AVX, тени на средние"},
-        {"title": "Far Cry 5", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Качество воды и теней Low/Normal"},
-        {"title": "Hollow Knight / Silksong", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK", "translator": "Box64 Intermediate", "frameGen": "Off (120 FPS нативно)", "notes": "Идёт в 120 FPS без нагрева"},
-        {"title": "Terraria / Stardew Valley", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK / WineD3D", "translator": "Box64 Intermediate", "frameGen": "Off (120 FPS нативно)", "notes": "Нужен Wine Mono из вкладки «Драйверы»"}
+        {"title": "Cyberpunk 2077", "resolution": "854x480 → NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 3.1 / XeSS 3.0 + Reflex 40", "notes": "Включить RTX 2060 DLSS Spoof + Rootless Anti-Throttling"},
+        {"title": "Red Dead Redemption 2", "resolution": "960x544 → NeuralScale", "driver": "Turnip", "wrapper": "Vulkan Native", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 3.1 / SGSR 2 + Reflex 40", "notes": "API Vulkan, VRAM Fix-Pack, текстуры Medium"},
+        {"title": "GTA V", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Proton 11 ARM64EC", "frameGen": "SGSR 2 + Reflex 60 FPS", "notes": "TU_DEBUG=noconform,sysmem, тени Standard, население 50%"},
+        {"title": "GTA IV Complete Edition", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX9)", "translator": "Box64 Performance", "frameGen": "SGSR 2 + Reflex 60 FPS", "notes": "Создать commandline.txt: -nomemrestrict -norestrictions"},
+        {"title": "The Witcher 3", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 3.1 + Reflex 45 FPS", "notes": "Запускать DX11-exe (bin/x64/witcher3.exe), HairWorks Off"},
+        {"title": "God of War (2018)", "resolution": "960x544 → NeuralScale", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 3.1 / XeSS 3.0 + Reflex 40", "notes": "Текстуры Original, 8GB VRAM Fix-Pack"},
+        {"title": "Marvel's Spider-Man Remastered", "resolution": "854x480 → NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "Proton 11 ARM64EC", "frameGen": "XeSS 3.0 + Anti-Throttle", "notes": "Текстуры Low/Med, толпа Very Low, кулер желателен"},
+        {"title": "Skyrim Special Edition", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "SGSR 2 + Reflex 60 FPS", "notes": "Если нет голосов — применить XAudio Fix-Pack"},
+        {"title": "Fallout 4", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 3.1 + Reflex 60 FPS", "notes": "Выключить Weapon Debris"},
+        {"title": "Resident Evil 2 / 4 Remake", "resolution": "960x544 → NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 4.1 Lite GPU / FSR 3.1", "notes": "Текстуры 2–3 ГБ, DX12, ядра 4-7"},
+        {"title": "Metro Exodus", "resolution": "960x544", "driver": "Turnip", "wrapper": "DXVK (DX11)", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 3.1 + Reflex 45 FPS", "notes": "Выбрать DirectX 11 в настройках игры"},
+        {"title": "Dark Souls III / Elden Ring", "resolution": "960x544", "driver": "Turnip", "wrapper": "DXVK / VKD3D", "translator": "Proton 11 ARM64EC", "frameGen": "SGSR 2 + Reflex 40 FPS", "notes": "Запускать оффлайн без EasyAntiCheat"},
+        {"title": "Need for Speed: Most Wanted (2005)", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK (DX9)", "translator": "Box64 Performance", "frameGen": "Нативно 120 FPS", "notes": "Поставить Widescreen Fix, тени Medium"},
+        {"title": "Mafia II Classic", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Нативно 60–90 FPS", "notes": "APEX PhysX выключить для 60+ FPS"},
+        {"title": "Dishonored", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Нативно 90–120 FPS", "notes": "Идеальная оптимизация на Unreal Engine 3"},
+        {"title": "Subnautica", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "Proton 11 ARM64EC", "frameGen": "SGSR 2 + Reflex 60 FPS", "notes": "Качество воды Medium, тени Low"},
+        {"title": "S.T.A.L.K.E.R. Anomaly / Gamma", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK (DX11)", "translator": "Box64 Performance", "frameGen": "FSR 3.1 + Reflex 60 FPS", "notes": "DX11 AVX, тени на средние"},
+        {"title": "Far Cry 5", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Proton 11 ARM64EC", "frameGen": "FSR 3.1 + Reflex 45 FPS", "notes": "Качество воды и теней Low/Normal"},
+        {"title": "Hollow Knight / Silksong", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK", "translator": "Box64 Intermediate", "frameGen": "Нативно 120 FPS", "notes": "Идёт в 120 FPS без нагрева"},
+        {"title": "Terraria / Stardew Valley", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK / WineD3D", "translator": "Box64 Intermediate", "frameGen": "Нативно 120 FPS", "notes": "Нужен Wine Mono из вкладки «Драйверы»"}
     ]
 }
 open(os.path.join(ASSETS_DIR, "emumpcg_game_configs.json"), "w", encoding="utf-8").write(
@@ -251,11 +344,11 @@ open(os.path.join(ASSETS_DIR, "emumpcg_game_configs.json"), "w", encoding="utf-8
 )
 
 crash_rules = {
-    "version": "2.6.0",
+    "version": "3.1.0-lite",
     "rules": [
         {"pattern": "vcruntime140|msvcp140|api-ms-win-crt", "cause": "Не установлен Visual C++ Redistributable", "fix": "Скачай VC++ 2015–2022 во вкладке «Драйверы» и запусти в контейнере"},
         {"pattern": "d3dx9_|d3dx10_|d3dx11_|d3dcompiler", "cause": "Не хватает библиотек DirectX", "fix": "Включи DXVK 2.4+ и примени D3D Fix-Pack"},
-        {"pattern": "VK_ERROR_DEVICE_LOST|vkCreateDevice", "cause": "Сбой Vulkan-драйвера GPU", "fix": "Обнови Turnip (Kimchi/Mr. Purple) во вкладке «Драйверы» и проверь TU_DEBUG=noconform,sysmem"},
+        {"pattern": "VK_ERROR_DEVICE_LOST|vkCreateDevice", "cause": "Сбой Vulkan-драйвера GPU", "fix": "Обнови Turnip (Kimchi/Mr. Purple) во вкладке «Драйверы» и переключи апскейлер на SGSR 2 / FSR 3.1"},
         {"pattern": "Too many open files|EMFILE", "cause": "Исчерпан лимит открытых файлов Android", "fix": "Перезапусти контейнер или очисти шейдер-кэш"},
         {"pattern": "Out of memory|bad_alloc", "cause": "Нехватка ОЗУ / видеопамяти", "fix": "Примени 8GB VRAM Fix-Pack, снизь текстуры и закрой фоновые приложения"},
         {"pattern": "xact|xaudio2", "cause": "Проблема с аудиобиблиотекой XAudio/XACT", "fix": "Примени XAudio/Звук Fix-Pack во вкладке «Драйверы»"}
@@ -266,7 +359,7 @@ open(os.path.join(ASSETS_DIR, "emumpcg_crash_rules.json"), "w", encoding="utf-8"
 )
 
 driver_hub = {
-    "hub": "EmuMPCG Driver & WCP Hub v2.6",
+    "hub": "EmuMPCG Driver & WCP Hub v3.1 Lite",
     "sources": [
         {"name": "Kimchi AdrenoTools (Turnip)", "type": "adrenotools", "repo": "K11MCH1/AdrenoToolsDrivers"},
         {"name": "Mr. Purple Turnip (Adreno 735)", "type": "adrenotools", "repo": "MrPurple666/purple-turnip"},
@@ -285,9 +378,6 @@ open(os.path.join(ASSETS_DIR, "emumpcg_driver_hub.json"), "w", encoding="utf-8")
 # 4. Russian Localization + OLED Cyber-Neon Theme + Adreno 735 Core Env Boost
 # ---------------------------------------------------------------------------
 RU_EXACT_TEXT = {
-    "Sign in / My account": "EmuMPCG v2.6 • Аккаунт",
-    "Optional — to manage your shared": "POCO F6 • Adreno 735 • Общие профили",
-    "LIBRARY": "БИБЛИОТЕКА", "SYSTEM": "СИСТЕМА", "STORES": "МАГАЗИНЫ",
     "Games": "Игры", "Containers": "Контейнеры", "Shortcuts": "Ярлыки",
     "Library": "Библиотека", "File Manager": "Файловый менеджер",
     "Save Manager": "Менеджер сохранений", "Settings": "Настройки",
@@ -312,8 +402,6 @@ RU_EXACT_TEXT = {
     "Enabled": "Включено", "Disabled": "Выключено", "On": "Вкл", "Off": "Выкл",
     "Name": "Название", "Search": "Поиск", "Filter": "Фильтр", "Sort": "Сортировка",
     "Refresh": "Обновить", "Download": "Скачать", "Update": "Обновить",
-    "Check for Updates": "Проверить обновления", "Check for updates": "Проверить обновления",
-    "Installed": "Установлено", "Not installed": "Не установлено",
     "General": "Основные", "Graphics": "Графика", "Display": "Экран",
     "Performance": "Производительность", "Compatibility": "Совместимость",
     "Intermediate": "Сбалансированный", "Stability": "Стабильность",
@@ -321,18 +409,14 @@ RU_EXACT_TEXT = {
     "Screen Size": "Разрешение экрана", "Resolution": "Разрешение",
     "Refresh Rate": "Частота экрана", "Graphics Driver": "Графический драйвер",
     "DX Wrapper": "Обёртка DirectX (DXVK/VKD3D)", "Audio Driver": "Аудиодрайвер",
-    "Graphics Pipeline": "Графический конвейер",
-    "Frame Generation": "Генерация кадров (FrameGen)",
-    "Frame Generation Multiplier": "Множитель кадров",
-    "Flow Scale": "Масштаб оптического потока", "Upscaling": "Апскейлинг",
-    "Sharpness": "Резкость", "FPS Limit": "Лимит FPS",
-    "Show FPS": "Показывать FPS", "Performance HUD": "Игровой HUD",
-    "Shader Cache": "Кэш шейдеров", "Wine Version": "Версия Wine / Proton",
-    "Box64 Preset": "Пресет Box64", "FEXCore Preset": "Пресет FEXCore",
-    "Environment Variables": "Переменные окружения", "Drives": "Диски",
-    "Win Components": "Компоненты Windows", "Processor Affinity": "Ядра процессора",
-    "Theme": "Тема оформления", "Dark Mode": "Тёмная тема",
-    "Enable Dark Mode": "Тёмная тема", "Accent Color": "Цвет акцента",
+    "Upscaling": "Апскейлинг (NeuralScale)", "Sharpness": "Резкость",
+    "FPS Limit": "Лимит FPS (Reflex)", "Show FPS": "Показывать FPS",
+    "Performance HUD": "Игровой HUD", "Shader Cache": "Кэш шейдеров",
+    "Wine Version": "Версия Wine / Proton", "Box64 Preset": "Пресет Box64",
+    "FEXCore Preset": "Пресет FEXCore", "Environment Variables": "Переменные окружения",
+    "Drives": "Диски", "Win Components": "Компоненты Windows",
+    "Processor Affinity": "Ядра процессора", "Theme": "Тема оформления",
+    "Dark Mode": "Тёмная тема", "Enable Dark Mode": "Тёмная тема",
     "Language": "Язык", "Sound": "Звук", "Audio": "Звук",
     "Controls": "Управление", "Controller": "Геймпад", "Gamepad": "Геймпад",
     "Keyboard": "Клавиатура", "Toggle Fullscreen": "Полный экран",
@@ -340,39 +424,8 @@ RU_EXACT_TEXT = {
     "Exit": "Выход", "Pause": "Пауза", "Resume": "Продолжить",
     "Profiles": "Профили", "Import Profile": "Импорт профиля",
     "Export Profile": "Экспорт профиля", "Controls Editor": "Редактор управления",
-    "Touchscreen": "Сенсорный экран", "External Controllers": "Внешние геймпады",
-    "Mouse Warp": "Режим мыши", "Cursor Lock": "Захват курсора",
-    "Sync": "Синхронизация", "Startup Selection": "Запуск служб",
     "Video Memory Size": "Объём видеопамяти", "Offscreen Rendering Mode": "Внеэкранный рендер",
-}
-
-COMPOSE_UI_TRANSLATIONS = {
-    "Sign in / My account": "EmuMPCG v2.6 • Аккаунт",
-    "Optional — to manage your shared": "POCO F6 • Adreno 735 • Общие профили",
-    "LIBRARY": "БИБЛИОТЕКА", "SYSTEM": "СИСТЕМА", "STORES": "МАГАЗИНЫ",
-    "Games": "Игры", "Containers": "Контейнеры",
-    "File Manager": "Файловый менеджер", "Save Manager": "Менеджер сохранений",
-    "Settings": "Настройки", "Appearance": "Внешний вид",
-    "Input Controls": "Управление", "Contents": "Компоненты",
-    "About": "О приложении", "Add Game": "Добавить игру",
-    "Create Container": "Создать контейнер", "No items to display": "Пока нет элементов",
-    "No games yet": "Игр пока нет", "Frame Generation": "Генерация кадров",
-    "Performance HUD": "Игровой HUD", "Graphics Driver": "Графический драйвер",
-    "DX Wrapper": "Обёртка DirectX", "Audio Driver": "Аудиодрайвер",
-    "Screen Size": "Разрешение экрана", "Refresh Rate": "Частота экрана",
-    "Environment Variables": "Переменные окружения", "Win Components": "Компоненты Windows",
-    "Processor Affinity": "Ядра процессора", "Box64 Preset": "Пресет Box64",
-    "FEXCore Preset": "Пресет FEXCore", "Check for Updates": "Проверить обновления",
-    "Check for updates": "Проверить обновления", "Dark Mode": "Тёмная тема",
-    "Accent Color": "Цвет акцента", "Language": "Язык", "General": "Основные",
-    "Graphics": "Графика", "Advanced": "Дополнительно", "Drives": "Диски",
-    "Controls": "Управление", "Shader Cache": "Кэш шейдеров", "Shortcuts": "Ярлыки",
-    "Performance": "Производительность", "Compatibility": "Совместимость",
-    "Audio": "Звук", "Display": "Экран", "Upscaling": "Апскейлинг",
-    "Profiles": "Профили", "Import Profile": "Импорт профиля",
-    "Export Profile": "Экспорт профиля", "Controls Editor": "Редактор управления",
-    "Video Memory Size": "Объём видеопамяти", "Mouse Warp": "Режим мыши",
-    "External Controllers": "Внешние геймпады",
+    "Startup Selection": "Запуск служб", "Anti-Throttling": "Анти-троттлинг",
 }
 
 os.makedirs(os.path.join(RES_DIR, "values"), exist_ok=True)
@@ -406,12 +459,6 @@ for sub in ("values", "values-night"):
             txt = txt.replace(old_hex, new_hex)
         open(colors_path, "w", encoding="utf-8").write(txt)
 
-compose_patterns = []
-for en, ru in COMPOSE_UI_TRANSLATIONS.items():
-    esc = re.escape(en)
-    compose_patterns.append((re.compile(rf'(Text\(\s*(?:text\s*=\s*)?)"{esc}"'), rf'\g<1>"{ru}"'))
-    compose_patterns.append((re.compile(rf'(\b(?:title|label|subtitle|header|sectionTitle|displayName|text)\s*=\s*)"{esc}"'), rf'\g<1>"{ru}"'))
-
 core_env_patched = 0
 for root, _, files in os.walk(JAVA_DIR):
     for fn in files:
@@ -422,11 +469,6 @@ for root, _, files in os.walk(JAVA_DIR):
         fp = os.path.join(root, fn)
         src = open(fp, encoding="utf-8", errors="ignore").read()
         new_src = re.sub(r'getBoolean\(\s*"dark_mode"\s*,\s*false\s*\)', 'getBoolean("dark_mode", true)', src)
-        new_src = new_src.replace("/storage/emulated/0/Winlator", "/storage/emulated/0/EmuMPCG")
-        new_src = new_src.replace("/storage/emulated/0/Bannerlator", "/storage/emulated/0/EmuMPCG")
-        if "update.json" in new_src and "The412Banner/Bannerlator" in new_src:
-            new_src = new_src.replace("The412Banner/Bannerlator", "MysteriousWraith/EmuMPCG")
-
         if fn in ("Container.java", "Container.kt", "GuestProgramLauncherComponent.java"):
             if "DXVK_HUD=devinfo,fps,frametimes,gpuload,version,api" in new_src:
                 new_src = new_src.replace(
@@ -440,29 +482,13 @@ for root, _, files in os.walk(JAVA_DIR):
                     "ZINK_DESCRIPTORS=lazy TU_DEBUG=noconform,sysmem WRAPPER_DMAHEAP_CACHE=1 WINE_FAST_YIELD=1 DXVK_HUD=none"
                 )
                 core_env_patched += 1
-
-        if fn.endswith(".kt"):
-            for old_c, new_c in [
-                ("0xFF0277BD", "0xFF111827"), ("0xFF01579B", "0xFF070B14"),
-                ("0xFF03A9F4", "0xFF00E5FF"), ("0xFF2196F3", "0xFF00E5FF"),
-                ("0xFF1976D2", "0xFF00E5FF"), ("0xFF1E88E5", "0xFF00E5FF"),
-                ("0xFF1565C0", "0xFF111827"), ("0xFF0D47A1", "0xFF070B14"),
-                ("0xFF2563EB", "0xFF00E5FF"), ("0xFF3B82F6", "0xFF00E5FF"),
-                ("0xFF2962FF", "0xFF00E5FF"), ("0xFF2979FF", "0xFF00E5FF"),
-                ("0xFF448AFF", "0xFF00E5FF"), ("0xFF1D4ED8", "0xFF00E5FF"),
-                ("0xFF1A73E8", "0xFF00E5FF"), ("0xFF4285F4", "0xFF00E5FF"),
-                ("0xFF007AFF", "0xFF00E5FF"), ("0xFF0A84FF", "0xFF00E5FF"),
-            ]:
-                new_src = new_src.replace(old_c, new_c)
-            for pat, repl in compose_patterns:
-                new_src = pat.sub(repl, new_src)
         if new_src != src:
             open(fp, "w", encoding="utf-8").write(new_src)
 
 print(f"Adreno 735 Core Env patches applied: {core_env_patched}")
 
 # ---------------------------------------------------------------------------
-# 5. Generate EmuMPCG Cyber-Neon Icons & Sanitize PNGs
+# 5. Generate EmuMPCG v3.0 Cyber-Neon Icons & Sanitize PNGs
 # ---------------------------------------------------------------------------
 try:
     from PIL import Image, ImageDraw
@@ -537,7 +563,7 @@ except Exception as e:
     print(f"Pillow step note: {e}")
 
 # ---------------------------------------------------------------------------
-# 6. Merge Russian XML strings safely
+# 6. Merge Russian XML strings safely (preserving companion values-ru/*.xml)
 # ---------------------------------------------------------------------------
 for root, _, files in os.walk(RES_DIR):
     for fn in files:
@@ -545,7 +571,7 @@ for root, _, files in os.walk(RES_DIR):
             fp = os.path.join(root, fn)
             t = open(fp, encoding="utf-8").read()
             new_t = re.sub(r'(<string\s+name="app_name"[^>]*>)[^<]+(</string>)', r'\1EmuMPCG\2', t)
-            new_t = new_t.replace("Bannerlator", "EmuMPCG").replace("Winlator Path", "EmuMPCG Path")
+            new_t = new_t.replace("Winlator NeuralScale", "EmuMPCG NeuralScale").replace("Winlator Ludashi", "EmuMPCG")
             if new_t != t:
                 open(fp, "w", encoding="utf-8").write(new_t)
 
@@ -571,7 +597,7 @@ if os.path.exists(base_strings):
                 for elem in ET.parse(ru_strings).getroot().findall("string"):
                     k = elem.attrib.get("name")
                     if k and elem.text and k not in other_ru_keys:
-                        merged_ru[k] = elem.text.replace("Bannerlator", "EmuMPCG").replace("Winlator", "EmuMPCG")
+                        merged_ru[k] = elem.text.replace("Winlator NeuralScale", "EmuMPCG NeuralScale").replace("Winlator", "EmuMPCG")
             except Exception:
                 pass
         for elem in base_root.findall("string"):
@@ -625,4 +651,4 @@ if os.path.exists(manifest_path):
 
     open(manifest_path, "w", encoding="utf-8").write(m)
 
-print("EmuMPCG v2.6 Bionic customization complete!")
+print("EmuMPCG v3.1 Lite customization complete!")

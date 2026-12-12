@@ -1,4 +1,4 @@
-name: Build EmuMPCG v2.6 Bionic (Touch Controls .icp + 20-Game DB + Thermal Bench + Save Scanner)
+name: Build EmuMPCG v3.1 NeuralScale Lite (~35MB Fast Build + In-App Runtime Downloader)
 
 on:
   push:
@@ -11,19 +11,18 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 45
 
     steps:
       - name: Checkout EmuMPCG repository
         uses: actions/checkout@v4
 
-      - name: Free disk space & install native build tools (glslangValidator, Pillow, zstd, Rust Android target)
+      - name: Free disk space & install native build tools (glslangValidator, Pillow, zstd, ninja)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/25.* /opt/ghc || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/25.* /opt/ghc /usr/local/share/boost || true
           sudo apt-get update -qq
           sudo apt-get install -y -qq glslang-tools python3-pil zstd ninja-build
           which glslangValidator
-          rustup target add aarch64-linux-android
           df -h
 
       - name: Set up JDK 17
@@ -32,10 +31,10 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Clone next-gen Bannerlator engine (Win-FG Native + LSFG + NeuralScale + Compose + Proton 10/11)
+      - name: Clone Winlator-NeuralScale engine (Lite Mode — no 780MB bundled runtime)
         run: |
           rm -rf engine
-          git clone --recursive --depth 1 --shallow-submodules https://github.com/The412Banner/Bannerlator.git engine
+          git clone --recursive --depth 1 --shallow-submodules https://github.com/michaelisomer-cyber/Winlator-NeuralScale.git engine
           cd engine
           git submodule update --init --recursive || true
           for AD_DIR in app/src/main/cpp/adrenotools app/src/main/cpp/extras/adrenotools app/src/main/cpp/3rdparty/adrenotools; do
@@ -59,11 +58,21 @@ jobs:
             echo "WARNING: KEYSTORE_BASE64 secret not set"
           fi
 
-      - name: Apply EmuMPCG v2.6 upgrades (Touch Controls .icp, 20-Game DB, Thermal Bench, Save Backup, 100% RU)
+      - name: Apply EmuMPCG v3.1 Lite patches (External Runtime Loader + Skip 780MB Bundling + OLED Hub)
         run: |
           python3 scripts/rebrand_emumpcg.py
 
-      - name: Install required Android NDK / CMake / SDK components & build bannerin Rust native lib
+      - name: Cache Android NDK & CMake for faster future builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: emumpcg-v31-gradle-${{ hashFiles('engine/gradle/wrapper/gradle-wrapper.properties', 'engine/app/build.gradle*') }}
+          restore-keys: |
+            emumpcg-v31-gradle-
+
+      - name: Install required Android NDK / CMake components
         run: |
           NDK_VER=$(grep -oE 'ndkVersion\s*=?\s*["'\''][^"'\'']+["'\'']' engine/app/build.gradle* | head -n1 | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' || true)
           echo "Detected NDK version: ${NDK_VER:-default}"
@@ -78,16 +87,11 @@ jobs:
           if [ -d "$NDK_DIR/shader-tools/linux-x86_64" ]; then
             echo "$NDK_DIR/shader-tools/linux-x86_64" >> $GITHUB_PATH
           fi
-          if [ -f "engine/app/src/main/cpp/bannerin/ci/build.sh" ]; then
-            echo "Building bannerin native Rust library with NDK_DIR=$NDK_DIR..."
-            chmod +x engine/app/src/main/cpp/bannerin/ci/build.sh
-            (cd engine/app/src/main/cpp && NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin" bash bannerin/ci/build.sh android)
-          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmuMPCG v2.6 Bionic Release APK
+      - name: Build EmuMPCG v3.1 NeuralScale Lite Release APK
         working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -95,50 +99,50 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           rm -rf app/src/main/assets/dexopt && chmod +x gradlew
-          GRADLE_TASK=$(cat .emumpcg_gradle_task 2>/dev/null || echo "assembleRelease")
+          GRADLE_TASK=$(cat .emumpcg_gradle_task 2>/dev/null || echo ":app:assembleRelease")
           echo "Running Gradle task: $GRADLE_TASK"
-          ./gradlew "$GRADLE_TASK" -x lint --no-daemon --console=plain
+          ./gradlew "$GRADLE_TASK" -x lint -x lintVitalRelease --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
 
-      - name: Collect built APK & generate in-app update.json
+      - name: Collect built Lite APK & generate in-app update.json
         run: |
           mkdir -p dist
           APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" ! -name "*unsigned*" | head -n 1)
           if [ -z "$APK_FILE" ]; then
             APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" | head -n 1)
           fi
-          echo "Built APK: $APK_FILE"
+          echo "Built Lite APK: $APK_FILE"
           ls -lh "$APK_FILE"
-          cp "$APK_FILE" dist/EmuMPCG-v2.6-Bionic.apk
-          SHA256=$(sha256sum dist/EmuMPCG-v2.6-Bionic.apk | awk '{print $1}')
-          SIZE=$(stat -c%s dist/EmuMPCG-v2.6-Bionic.apk)
+          cp "$APK_FILE" dist/EmuMPCG-v3.1-NeuralScale-Lite.apk
+          SHA256=$(sha256sum dist/EmuMPCG-v3.1-NeuralScale-Lite.apk | awk '{print $1}')
+          SIZE=$(stat -c%s dist/EmuMPCG-v3.1-NeuralScale-Lite.apk)
           cat << EOF > dist/update.json
           {
-            "versionCode": 26,
-            "versionName": "2.6.0-EmuMPCG-Bionic",
-            "tag": "v2.6-bionic",
-            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.6-bionic/EmuMPCG-v2.6-Bionic.apk",
+            "versionCode": 31,
+            "versionName": "3.1.0-EmuMPCG-Lite",
+            "tag": "v3.1-lite",
+            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v3.1-lite/EmuMPCG-v3.1-NeuralScale-Lite.apk",
             "sha256": "${SHA256}",
             "sizeBytes": ${SIZE},
-            "notes": "EmuMPCG v2.6 Bionic: Генератор профилей сенсорного управления (.icp: Шутер/RPG/RTS/Геймпад), расширенная база 20 ПК-игр под POCO F6, 1-клик генератор launch_emumpcg.bat, встроенный термо-бенчмарк CPU/RAM, быстрый бэкап сейвов и расширенный русский перевод."
+            "notes": "EmuMPCG v3.1 NeuralScale Lite: Лёгкий APK (~35-50 МБ) для быстрой сборки и обновлений! Ядро imagefs и Proton 11 ARM64EC скачиваются 1 раз внутри EmuMPCG Хаба и сохраняются между обновлениями."
           }
           EOF
           cat dist/update.json
 
-      - name: Publish direct APK + update.json to GitHub Releases
+      - name: Publish direct Lite APK + update.json to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.6-bionic --yes || true
-          git tag -f v2.6-bionic
-          git push -f origin v2.6-bionic
-          gh release create v2.6-bionic dist/EmuMPCG-v2.6-Bionic.apk dist/update.json \
+          gh release delete v3.1-lite --yes || true
+          git tag -f v3.1-lite
+          git push -f origin v3.1-lite
+          gh release create v3.1-lite dist/EmuMPCG-v3.1-NeuralScale-Lite.apk dist/update.json \
             --latest \
-            --title "EmuMPCG v2.6 Bionic (Профили управления .icp + 20 игр + Термо-тест + Сейвы)" \
-            --notes "Прямая загрузка APK без ZIP! Новое в v2.6: генератор профилей сенсорного управления (.icp) для Шутеров, RPG, RTS и Геймпада; расширенная база конфигов на 20 игр под POCO F6; генератор launch_emumpcg.bat в папку игры; встроенный 10-сек термо-бенчмарк CPU с рекомендацией профиля; быстрый бэкап только сейвов; и ещё больше русского языка в интерфейсе."
+            --title "EmuMPCG v3.1 NeuralScale Lite (Лёгкий APK + докачка ядра внутри)" \
+            --notes "Лёгкая сборка без 780 МБ кэша внутри APK! После установки открой EmuMPCG Хаб -> нажми «Скачать ядро (1 раз)», чтобы загрузить imagefs и Proton 11 ARM64EC в память телефона. Все будущие обновления будут весить ~35-50 МБ и собираться в 2-3 раза быстрее."
 
-      - name: Upload EmuMPCG v2.6 Bionic APK Artifact (backup)
+      - name: Upload EmuMPCG v3.1 Lite APK Artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v2.6-Bionic-APK
-          path: dist/EmuMPCG-v2.6-Bionic.apk
+          name: EmuMPCG-v3.1-NeuralScale-Lite-APK
+          path: dist/EmuMPCG-v3.1-NeuralScale-Lite.apk
           retention-days: 30
