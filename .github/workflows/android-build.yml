@@ -101,7 +101,7 @@ jobs:
           rm -rf app/src/main/assets/dexopt && chmod +x gradlew
           GRADLE_TASK=$(cat .emumpcg_gradle_task 2>/dev/null || echo ":app:assembleRelease")
           echo "Running Gradle task: $GRADLE_TASK"
-          ./gradlew "$GRADLE_TASK" -x lint -x lintVitalRelease --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+          ./gradlew "$GRADLE_TASK" -x lint --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
 
       - name: Collect built Lite APK & generate in-app update.json
         run: |
