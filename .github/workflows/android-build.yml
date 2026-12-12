@@ -59,7 +59,7 @@ jobs:
           has_imagefs = any("imagefs" in f.lower() for f in existing)
           print("Existing assets in git:", existing[:25])
 
-          if not has_imagefs:
+          if False and not has_imagefs:
               print("imagefs not in git repo — fetching latest release APK from The412Banner/Bannerlator...")
               req = urllib.request.Request(
                   "https://api.github.com/repos/The412Banner/Bannerlator/releases/latest",
