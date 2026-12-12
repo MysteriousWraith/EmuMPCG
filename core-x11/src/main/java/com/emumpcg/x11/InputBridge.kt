@@ -50,6 +50,6 @@ class InputBridge(private val onEventLog: (String) -> Unit = {}) : InputListener
     }
 
     override fun onMouseClick(button: String) {
-        onEventLog("[MOUSE] $button CLICK")
+        onEventLog("[MOUSE] $button")
     }
 }

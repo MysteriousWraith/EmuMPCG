@@ -33,9 +33,7 @@ class X11SurfaceView @JvmOverloads constructor(
         strokeWidth = 2f
     }
 
-    init {
-        holder.addCallback(this)
-    }
+    init { holder.addCallback(this) }
 
     fun updateStatus(title: String, subtitle: String) {
         statusTitle = title

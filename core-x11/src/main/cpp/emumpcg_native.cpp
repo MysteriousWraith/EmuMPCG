@@ -103,6 +103,5 @@ Java_com_emumpcg_x11_NativeCoreBridge_nativePinCores(JNIEnv*, jobject, jint star
         if (c >= 0) CPU_SET(c, &set);
     }
     int res = sched_setaffinity(0, sizeof(set), &set);
-    LOGI("Pinned thread to cores %d..%d -> res=%d", startCore, endCore, res);
     return res == 0 ? JNI_TRUE : JNI_FALSE;
 }

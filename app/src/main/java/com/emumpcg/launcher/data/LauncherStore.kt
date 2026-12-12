@@ -2,6 +2,7 @@ package com.emumpcg.launcher.data
 
 import android.app.ActivityManager
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import com.emumpcg.runtime.Box64Preset
 import com.emumpcg.runtime.ContainerManager
@@ -16,6 +17,7 @@ import com.emumpcg.x11.NativeCoreBridge
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 
 data class DeviceTelemetry(
     val model: String,
@@ -27,7 +29,7 @@ data class DeviceTelemetry(
 )
 
 class LauncherStore(private val context: Context) {
-    private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+    val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
     private val gamesFile = File(context.filesDir, "games.json")
     private val profilesFile = File(context.filesDir, "profiles.json")
     private val liveCatalogFile = File(context.filesDir, "live_catalog.json")
@@ -39,9 +41,7 @@ class LauncherStore(private val context: Context) {
         am.getMemoryInfo(memInfo)
         val chip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Build.SOC_MODEL.ifBlank { Build.HARDWARE }
-        } else {
-            Build.HARDWARE
-        }
+        } else Build.HARDWARE
         return DeviceTelemetry(
             model = Build.MODEL,
             chip = chip,
@@ -50,6 +50,22 @@ class LauncherStore(private val context: Context) {
             availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0),
             totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
         )
+    }
+
+    fun copyCoverImage(uri: Uri, gameId: String): String? {
+        return runCatching {
+            val outFile = File(containerManager.coversDir, "cover_${gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}.img")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output -> input.copyTo(output) }
+            }
+            if (outFile.exists()) outFile.absolutePath else null
+        }.getOrNull()
+    }
+
+    fun exportProfilesJson(profiles: List<GameProfile>): String = json.encodeToString(profiles)
+
+    fun importProfilesJson(rawJson: String): Result<List<GameProfile>> = runCatching {
+        json.decodeFromString<List<GameProfile>>(rawJson)
     }
 
     fun loadProfiles(): List<GameProfile> {
@@ -174,9 +190,7 @@ class LauncherStore(private val context: Context) {
     fun loadCatalogPackages(): List<RuntimePackage> {
         val cached = if (liveCatalogFile.exists()) {
             runCatching { json.decodeFromString<List<RuntimePackage>>(liveCatalogFile.readText()) }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
+        } else emptyList()
 
         val fallback = listOf(
             RuntimePackage(

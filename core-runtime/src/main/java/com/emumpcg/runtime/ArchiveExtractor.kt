@@ -20,34 +20,28 @@ object ArchiveExtractor {
         val magic = readMagic(archiveFile)
 
         when {
-            // ZIP or AdrenoTools .adpkg.zip
             magic.size >= 2 && magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte() -> {
                 extractZip(archiveFile, targetDir)
             }
-            // ZSTD (.tar.zst / .tzst / .wcp compressed with zstd)
             magic.size >= 4 && magic[0] == 0x28.toByte() && magic[1] == 0xB5.toByte() &&
                 magic[2] == 0x2F.toByte() && magic[3] == 0xFD.toByte() -> {
                 ZstdInputStream(BufferedInputStream(FileInputStream(archiveFile))).use { zstdIn ->
                     extractTarStream(zstdIn, targetDir)
                 }
             }
-            // XZ (.tar.xz / .txz / .wcp compressed with xz)
             magic.size >= 6 && magic[0] == 0xFD.toByte() && magic[1] == 0x37.toByte() &&
                 magic[2] == 0x7A.toByte() && magic[3] == 0x58.toByte() -> {
                 XZInputStream(BufferedInputStream(FileInputStream(archiveFile))).use { xzIn ->
                     extractTarStream(xzIn, targetDir)
                 }
             }
-            // GZIP (.tar.gz / .tgz)
             magic.size >= 2 && magic[0] == 0x1F.toByte() && magic[1] == 0x8B.toByte() -> {
                 GzipCompressorInputStream(BufferedInputStream(FileInputStream(archiveFile))).use { gzIn ->
                     extractTarStream(gzIn, targetDir)
                 }
             }
             name.endsWith(".zip") -> extractZip(archiveFile, targetDir)
-            else -> {
-                archiveFile.copyTo(File(targetDir, archiveFile.name), overwrite = true)
-            }
+            else -> archiveFile.copyTo(File(targetDir, archiveFile.name), overwrite = true)
         }
 
         return inspectExtractedPackage(targetDir)
@@ -112,8 +106,8 @@ object ArchiveExtractor {
         val dllFiles = dir.walkTopDown().filter { it.isFile && it.name.endsWith(".dll", ignoreCase = true) }.toList()
 
         return buildString {
-            if (metaJson != null) append("AdrenoTools (meta.json) • ")
-            if (profileJson != null) append("WCP (profile.json) • ")
+            if (metaJson != null) append("AdrenoTools • ")
+            if (profileJson != null) append("WCP • ")
             if (soFiles.isNotEmpty()) append("${soFiles.size} .so ")
             if (dllFiles.isNotEmpty()) append("${dllFiles.size} .dll ")
             if (isEmpty()) append("Файлов: ${dir.walkTopDown().count { it.isFile }}")

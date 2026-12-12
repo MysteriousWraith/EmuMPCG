@@ -17,35 +17,30 @@ object DriverCatalogFetcher {
     )
 
     private val sources = listOf(
-        // 1. Mr. Purple Turnip Drivers (Unified A6XX/A7XX/A8XX — T28/T29/T30/T31)
         RepoSource(
             apiUrl = "https://api.github.com/repos/MrPurple666/purple-turnip/releases?per_page=8",
             defaultType = PackageType.DRIVER,
             author = "Mr. Purple",
             prefix = "mrpurple"
         ),
-        // 2. StevenMXZ Adreno Tools Drivers (Mesa 26/27 & Gen8)
         RepoSource(
             apiUrl = "https://api.github.com/repos/StevenMXZ/Adreno-Tools-Drivers/releases?per_page=6",
             defaultType = PackageType.DRIVER,
             author = "StevenMXZ",
             prefix = "stevenmxz"
         ),
-        // 3. K11MCH1 (Kimchi) AdrenoToolsDrivers
         RepoSource(
             apiUrl = "https://api.github.com/repos/K11MCH1/AdrenoToolsDrivers/releases?per_page=6",
             defaultType = PackageType.DRIVER,
             author = "K11MCH1",
             prefix = "kimchi"
         ),
-        // 4. Weab-chan Turnip CI (Patched Mesa builds)
         RepoSource(
             apiUrl = "https://api.github.com/repos/Weab-chan/freedreno_turnip-CI/releases?per_page=5",
             defaultType = PackageType.DRIVER,
             author = "Weab-chan",
             prefix = "weabchan"
         ),
-        // 5. Arihany Winlator WCP Hub (DXVK-GPLAsync, DXVK-Sarek, FEXCore, Wine/Proton .wcp)
         RepoSource(
             apiUrl = "https://api.github.com/repos/Arihany/WinlatorWCPHub/releases?per_page=4",
             defaultType = PackageType.DXVK,
@@ -53,14 +48,12 @@ object DriverCatalogFetcher {
             prefix = "wcphub",
             multiAsset = true
         ),
-        // 6. Official DXVK
         RepoSource(
             apiUrl = "https://api.github.com/repos/doitsujin/dxvk/releases?per_page=4",
             defaultType = PackageType.DXVK,
             author = "Official",
             prefix = "dxvk"
         ),
-        // 7. Official VKD3D-Proton
         RepoSource(
             apiUrl = "https://api.github.com/repos/HansKristian-Work/vkd3d-proton/releases?per_page=3",
             defaultType = PackageType.VKD3D,
@@ -113,11 +106,11 @@ object DriverCatalogFetcher {
                         )
                         addedFromRelease++
                         if (!src.multiAsset) break
-                        if (addedFromRelease >= 12) break
+                        if (addedFromRelease >= 14) break
                     }
                 }
             }
-            if (result.isEmpty()) error("GitHub API не вернул релизы (возможен временный лимит 60 запросов/час)")
+            if (result.isEmpty()) error("GitHub API временно ограничил запросы (60/час). Попробуй через пару минут.")
             result.distinctBy { it.id }
         }
     }
@@ -135,7 +128,7 @@ object DriverCatalogFetcher {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
-            setRequestProperty("User-Agent", "EmuMPCG-Android/0.4")
+            setRequestProperty("User-Agent", "EmuMPCG-Android/0.5")
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         return try {

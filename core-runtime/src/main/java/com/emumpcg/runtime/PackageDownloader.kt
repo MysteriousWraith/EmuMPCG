@@ -26,7 +26,7 @@ object PackageDownloader {
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "EmuMPCG-Android/0.4")
+                setRequestProperty("User-Agent", "EmuMPCG-Android/0.5")
             }
 
             try {

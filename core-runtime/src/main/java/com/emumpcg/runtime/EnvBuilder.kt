@@ -1,7 +1,5 @@
 package com.emumpcg.runtime
 
-import java.io.File
-
 object EnvBuilder {
     fun buildEnvironment(
         game: GameEntry,
@@ -38,9 +36,10 @@ object EnvBuilder {
         }
 
         val dxvkDir = containerManager.getPackageDirById(PackageType.DXVK, profile.selectedDxvkId)
-        if (dxvkDir != null) {
-            env["EMUMPCG_DXVK_DIR"] = dxvkDir.absolutePath
-        }
+        if (dxvkDir != null) env["EMUMPCG_DXVK_DIR"] = dxvkDir.absolutePath
+
+        val vkd3dDir = containerManager.getPackageDirById(PackageType.VKD3D, profile.selectedVkd3dId)
+        if (vkd3dDir != null) env["EMUMPCG_VKD3D_DIR"] = vkd3dDir.absolutePath
 
         if (profile.showHud) {
             env["DXVK_HUD"] = "fps,devinfo,memory,frametimes"

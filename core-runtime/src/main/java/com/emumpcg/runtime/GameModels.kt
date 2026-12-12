@@ -53,7 +53,8 @@ data class GameEntry(
     val executablePath: String,
     val workingDir: String = "",
     val profileId: String,
-    val arguments: String = ""
+    val arguments: String = "",
+    val coverPath: String = ""
 )
 
 @Serializable
