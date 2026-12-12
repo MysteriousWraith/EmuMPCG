@@ -34,3 +34,7 @@ fun EmuMpcgTheme(content: @Composable () -> Unit) {
         content = content
     )
 }
+
+val DeepObsidian = CyberBg
+val SurfaceDark = CyberSurface
+val CardDark = CyberCard
