@@ -2,7 +2,10 @@ package com.emumpcg.launcher.data
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import com.emumpcg.runtime.Box64Preset
 import com.emumpcg.runtime.ContainerManager
@@ -24,6 +27,7 @@ data class DeviceTelemetry(
     val chip: String,
     val gpuInfo: String,
     val cpuInfo: String,
+    val tempC: Float,
     val availRamGb: Double,
     val totalRamGb: Double
 )
@@ -34,6 +38,21 @@ class LauncherStore(private val context: Context) {
     private val profilesFile = File(context.filesDir, "profiles.json")
     private val liveCatalogFile = File(context.filesDir, "live_catalog.json")
     val containerManager = ContainerManager(context)
+
+    fun readTemperatureC(): Float {
+        val ndkTemp = NativeCoreBridge.probeThermalC()
+        if (ndkTemp in 18f..95f) return ndkTemp
+        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val tenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        return if (tenths > 0) tenths / 10f else 0f
+    }
+
+    fun readAvailRamGb(): Double {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        return memInfo.availMem / (1024.0 * 1024.0 * 1024.0)
+    }
 
     fun readTelemetry(): DeviceTelemetry {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -47,6 +66,7 @@ class LauncherStore(private val context: Context) {
             chip = chip,
             gpuInfo = NativeCoreBridge.probeGpu(),
             cpuInfo = NativeCoreBridge.probeCpu(),
+            tempC = readTemperatureC(),
             availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0),
             totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
         )
@@ -82,6 +102,10 @@ class LauncherStore(private val context: Context) {
                     fastNan = true,
                     fastRound = true,
                     esync = true,
+                    dxvkAsync = true,
+                    presentMode = "mailbox",
+                    box64CallRet = true,
+                    shaderCacheEnabled = true,
                     cpuAffinity = CpuAffinityPreset.GAMING_CORES,
                     tuDebug = "noconform",
                     fpsLimit = 120,
@@ -98,6 +122,10 @@ class LauncherStore(private val context: Context) {
                     fastNan = true,
                     fastRound = true,
                     esync = true,
+                    dxvkAsync = true,
+                    presentMode = "fifo",
+                    box64CallRet = true,
+                    shaderCacheEnabled = true,
                     cpuAffinity = CpuAffinityPreset.ALL_CORES,
                     tuDebug = "noconform",
                     fpsLimit = 60,
@@ -105,7 +133,7 @@ class LauncherStore(private val context: Context) {
                 ),
                 GameProfile(
                     id = "heavy_3d",
-                    name = "Heavy 3D (DX11 / DX12)",
+                    name = "Heavy 3D (Unreal / DX11-12)",
                     resolution = "960x544",
                     driver = GraphicsDriver.TURNIP,
                     dxvkVersion = "2.4.1",
@@ -114,6 +142,10 @@ class LauncherStore(private val context: Context) {
                     fastNan = true,
                     fastRound = true,
                     esync = true,
+                    dxvkAsync = true,
+                    presentMode = "mailbox",
+                    box64CallRet = true,
+                    shaderCacheEnabled = true,
                     cpuAffinity = CpuAffinityPreset.PERF_CORES,
                     tuDebug = "noconform,sysmem",
                     fpsLimit = 60,
@@ -121,19 +153,23 @@ class LauncherStore(private val context: Context) {
                 ),
                 GameProfile(
                     id = "retro_2d",
-                    name = "2D / Retro Light",
+                    name = "Unity / DX9 / 2D Light",
                     resolution = "1280x720",
-                    driver = GraphicsDriver.VIRGL,
+                    driver = GraphicsDriver.TURNIP,
                     dxvkVersion = "1.10.3",
                     box64Preset = Box64Preset.COMPATIBILITY,
-                    bigBlock = 1,
+                    bigBlock = 2,
                     fastNan = false,
                     fastRound = false,
                     esync = true,
+                    dxvkAsync = true,
+                    presentMode = "fifo",
+                    box64CallRet = false,
+                    shaderCacheEnabled = true,
                     cpuAffinity = CpuAffinityPreset.ALL_CORES,
                     tuDebug = "noconform",
                     fpsLimit = 60,
-                    showHud = false
+                    showHud = true
                 )
             )
             saveProfiles(defaults)
@@ -155,6 +191,7 @@ class LauncherStore(private val context: Context) {
                     id = "demo_winecfg",
                     title = "Wine Configuration (Тест)",
                     executablePath = "C:\\windows\\system32\\winecfg.exe",
+                    displayPath = "C:\\windows\\system32\\winecfg.exe",
                     profileId = "snapdragon_max_fps"
                 )
             )

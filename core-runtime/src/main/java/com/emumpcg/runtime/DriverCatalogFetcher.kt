@@ -13,7 +13,8 @@ object DriverCatalogFetcher {
         val defaultType: PackageType,
         val author: String,
         val prefix: String,
-        val multiAsset: Boolean = false
+        val multiAsset: Boolean = false,
+        val maxPerRelease: Int = 14
     )
 
     private val sources = listOf(
@@ -42,11 +43,12 @@ object DriverCatalogFetcher {
             prefix = "weabchan"
         ),
         RepoSource(
-            apiUrl = "https://api.github.com/repos/Arihany/WinlatorWCPHub/releases?per_page=4",
-            defaultType = PackageType.DXVK,
+            apiUrl = "https://api.github.com/repos/Arihany/WinlatorWCPHub/releases?per_page=6",
+            defaultType = PackageType.WINE,
             author = "WCP Hub",
             prefix = "wcphub",
-            multiAsset = true
+            multiAsset = true,
+            maxPerRelease = 24
         ),
         RepoSource(
             apiUrl = "https://api.github.com/repos/doitsujin/dxvk/releases?per_page=4",
@@ -106,7 +108,7 @@ object DriverCatalogFetcher {
                         )
                         addedFromRelease++
                         if (!src.multiAsset) break
-                        if (addedFromRelease >= 14) break
+                        if (addedFromRelease >= src.maxPerRelease) break
                     }
                 }
             }
@@ -120,7 +122,7 @@ object DriverCatalogFetcher {
         "vkd3d" in lowerName -> PackageType.VKD3D
         "dxvk" in lowerName || "sarek" in lowerName || "gplasync" in lowerName -> PackageType.DXVK
         "box64" in lowerName || "fex" in lowerName -> PackageType.TRANSLATOR
-        "wine" in lowerName || "proton" in lowerName -> PackageType.WINE
+        "wine" in lowerName || "proton" in lowerName || "ge-" in lowerName -> PackageType.WINE
         else -> fallback
     }
 
@@ -128,7 +130,7 @@ object DriverCatalogFetcher {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
-            setRequestProperty("User-Agent", "EmuMPCG-Android/0.5")
+            setRequestProperty("User-Agent", "EmuMPCG-Android/0.6")
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         return try {

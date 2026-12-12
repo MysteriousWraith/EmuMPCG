@@ -1,11 +1,24 @@
 package com.emumpcg.runtime
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 data class ContainerSummary(
     val gameId: String,
     val sizeMb: Long,
+    val shaderCacheMb: Long,
     val system32DllCount: Int,
     val syswow64DllCount: Int,
     val hasLaunchScript: Boolean,
@@ -13,7 +26,7 @@ data class ContainerSummary(
     val translatorBinaryPath: String?
 )
 
-class ContainerManager(context: Context) {
+class ContainerManager(private val context: Context) {
     val rootDir: File = File(context.filesDir, "emumpcg_runtime").apply { mkdirs() }
     val packagesDir: File = File(rootDir, "packages").apply { mkdirs() }
     val containersDir: File = File(rootDir, "containers").apply { mkdirs() }
@@ -22,6 +35,16 @@ class ContainerManager(context: Context) {
 
     fun getContainerDir(gameId: String): File = File(containersDir, gameId).apply { mkdirs() }
 
+    fun getShaderCacheDir(gameId: String): File = File(getContainerDir(gameId), "shader_cache").apply { mkdirs() }
+
+    fun clearShaderCache(gameId: String): Long {
+        val dir = getShaderCacheDir(gameId)
+        val freed = folderSizeBytes(dir)
+        if (dir.exists()) dir.deleteRecursively()
+        dir.mkdirs()
+        return freed / (1024L * 1024L)
+    }
+
     fun getWinePrefixDir(gameId: String): File {
         val prefix = File(getContainerDir(gameId), "wineprefix").apply { mkdirs() }
         val driveC = File(prefix, "drive_c").apply { mkdirs() }
@@ -29,8 +52,12 @@ class ContainerManager(context: Context) {
         File(driveC, "windows/syswow64").mkdirs()
         File(driveC, "Program Files").mkdirs()
         File(driveC, "users/emumpcg/Documents").mkdirs()
+        File(driveC, "users/emumpcg/AppData/Roaming").mkdirs()
+        File(driveC, "users/emumpcg/AppData/Local").mkdirs()
         return prefix
     }
+
+    fun getDriveCDir(gameId: String): File = File(getWinePrefixDir(gameId), "drive_c")
 
     fun getLaunchScriptFile(gameId: String): File = File(getContainerDir(gameId), "launch.sh")
 
@@ -39,7 +66,7 @@ class ContainerManager(context: Context) {
         val translatorBin = findInstalledTranslatorBinary() ?: "box64"
         val script = buildString {
             appendLine("#!/system/bin/sh")
-            appendLine("# EmuMPCG v0.5 Auto-Generated Launch Script for ${game.title}")
+            appendLine("# EmuMPCG v0.6 Auto-Generated Launch Script for ${game.title}")
             env.forEach { (k, v) ->
                 val escaped = v.replace("\"", "\\\"")
                 appendLine("export $k=\"$escaped\"")
@@ -50,6 +77,54 @@ class ContainerManager(context: Context) {
         file.writeText(script)
         file.setExecutable(true, false)
         return file
+    }
+
+    fun backupSavesToDownloads(gameId: String, gameTitle: String): Result<String> = runCatching {
+        val userDir = File(getDriveCDir(gameId), "users/emumpcg")
+        if (!userDir.exists()) userDir.mkdirs()
+
+        val safeTitle = gameTitle.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifBlank { "game" }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        val zipName = "EmuMPCG_Saves_${safeTitle}_$stamp.zip"
+
+        val tmpZip = File(tmpDir, zipName)
+        var fileCount = 0
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(tmpZip))).use { zos ->
+            userDir.walkTopDown().filter { it.isFile }.forEach { f ->
+                val rel = f.relativeTo(userDir).path.replace("\\", "/")
+                zos.putNextEntry(ZipEntry(rel))
+                FileInputStream(f).use { it.copyTo(zos) }
+                zos.closeEntry()
+                fileCount++
+            }
+            if (fileCount == 0) {
+                zos.putNextEntry(ZipEntry("README_SAVES.txt"))
+                zos.write("Папка сохранений для $gameTitle пока пуста.\n".toByteArray())
+                zos.closeEntry()
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, zipName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/EmuMPCG_Saves")
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("Не удалось создать файл в Download/EmuMPCG_Saves")
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(tmpZip).use { it.copyTo(out) }
+            }
+            tmpZip.delete()
+            "Download/EmuMPCG_Saves/$zipName ($fileCount файлов)"
+        } else {
+            val savesDir = File(context.getExternalFilesDir(null), "EmuMPCG_Saves").apply { mkdirs() }
+            val dest = File(savesDir, zipName)
+            tmpZip.copyTo(dest, overwrite = true)
+            tmpZip.delete()
+            "${dest.absolutePath} ($fileCount файлов)"
+        }
     }
 
     fun deployDllsToContainer(gameId: String, profile: GameProfile): Int {
@@ -99,9 +174,11 @@ class ContainerManager(context: Context) {
         val prefix = getWinePrefixDir(gameId)
         val sys32 = File(prefix, "drive_c/windows/system32")
         val syswow64 = File(prefix, "drive_c/windows/syswow64")
+        val cacheDir = getShaderCacheDir(gameId)
         return ContainerSummary(
             gameId = gameId,
             sizeMb = folderSizeBytes(getContainerDir(gameId)) / (1024L * 1024L),
+            shaderCacheMb = folderSizeBytes(cacheDir) / (1024L * 1024L),
             system32DllCount = sys32.listFiles()?.count { it.name.endsWith(".dll", ignoreCase = true) } ?: 0,
             syswow64DllCount = syswow64.listFiles()?.count { it.name.endsWith(".dll", ignoreCase = true) } ?: 0,
             hasLaunchScript = getLaunchScriptFile(gameId).exists(),

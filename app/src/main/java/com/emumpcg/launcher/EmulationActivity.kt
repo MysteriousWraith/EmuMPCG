@@ -1,6 +1,7 @@
 package com.emumpcg.launcher
 
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,9 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -24,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -50,6 +54,8 @@ import com.emumpcg.runtime.TouchOverlayLayout
 import com.emumpcg.x11.InputBridge
 import com.emumpcg.x11.NativeCoreBridge
 import com.emumpcg.x11.X11SurfaceView
+import kotlinx.coroutines.delay
+import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -70,6 +76,7 @@ class EmulationActivity : ComponentActivity() {
         val profileId = intent.getStringExtra("profile_id") ?: "snapdragon_max_fps"
 
         val profile = store.loadProfiles().find { it.id == profileId } ?: store.loadProfiles().first()
+        val allGames = store.loadGames()
         val game = GameEntry(id = gameId, title = gameTitle, executablePath = gameExe, profileId = profile.id)
         val env = EnvBuilder.buildEnvironment(game, profile, store.containerManager)
         val gpuInfo = NativeCoreBridge.probeGpu()
@@ -81,6 +88,8 @@ class EmulationActivity : ComponentActivity() {
                 EmulationScreen(
                     gameTitle = game.title,
                     gpuInfo = gpuInfo,
+                    store = store,
+                    allGames = allGames,
                     runner = runner,
                     containerManager = store.containerManager,
                     game = game,
@@ -122,6 +131,8 @@ class EmulationActivity : ComponentActivity() {
 private fun EmulationScreen(
     gameTitle: String,
     gpuInfo: String,
+    store: LauncherStore,
+    allGames: List<GameEntry>,
     runner: ProcessRunner,
     containerManager: ContainerManager,
     game: GameEntry,
@@ -137,13 +148,25 @@ private fun EmulationScreen(
     var showOverlay by remember { mutableStateOf(true) }
     var showKeyboard by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
+    var showKeyPicker by remember { mutableStateOf(false) }
+    var showCopyLayoutDialog by remember { mutableStateOf(false) }
     var selectedBtnId by remember { mutableStateOf<String?>(null) }
     var layout by remember { mutableStateOf(initialLayout) }
     var screenSize by remember { mutableStateOf(IntSize(1920, 1080)) }
     var liveFps by remember { mutableIntStateOf(60) }
+    var liveTempC by remember { mutableFloatStateOf(store.readTemperatureC()) }
+    var liveRamGb by remember { mutableDoubleStateOf(store.readAvailRamGb()) }
+    val toggledBtnIds = remember { mutableStateListOf<String>() }
 
     val inputBridge = remember { InputBridge { logs.add(it) } }
     val density = LocalDensity.current
+    val view = LocalView.current
+
+    fun vibrateIfEnabled() {
+        if (layout.hapticEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
 
     // Реальный счётчик FPS отрисовки экрана
     LaunchedEffect(Unit) {
@@ -159,6 +182,15 @@ private fun EmulationScreen(
                     lastMark = now
                 }
             }
+        }
+    }
+
+    // Живой термо-монитор и RAM (каждые 2 секунды)
+    LaunchedEffect(Unit) {
+        while (true) {
+            liveTempC = store.readTemperatureC()
+            liveRamGb = store.readAvailRamGb()
+            delay(2000L)
         }
     }
 
@@ -203,20 +235,27 @@ private fun EmulationScreen(
             )
         }
 
-        // Компактная HUD-плашка ВНИЗУ по центру (не перекрывает кнопки и логи!)
+        // Компактная Термо-HUD плашка ВНИЗУ по центру (FPS + температура °C + RAM)
         if (profile.showHud && !editMode && !showKeyboard) {
+            val hudColor = when {
+                liveTempC >= 44f -> Color(0xFFEF4444)
+                liveTempC >= 40f -> NeonAmber
+                else -> NeonGreen
+            }
+            val tempLabel = if (liveTempC > 0f) String.format(Locale.US, "%.0f°C", liveTempC) else "--°C"
+            val ramLabel = String.format(Locale.US, "%.1fГБ", liveRamGb)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xBB070B14))
-                    .border(1.dp, NeonGreen.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                    .background(Color(0xCC070B14))
+                    .border(1.dp, hudColor.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = "$liveFps FPS • ${profile.resolution} • BigBlock ${profile.bigBlock}",
-                    color = NeonGreen,
+                    text = "$liveFps FPS • $tempLabel • $ramLabel • BB${profile.bigBlock}",
+                    color = hudColor,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -253,8 +292,9 @@ private fun EmulationScreen(
             ) { Text("Выход", fontSize = 11.sp) }
         }
 
-        // Редактор раскладки: размер, прозрачность, добавление и удаление выбранной кнопки
+        // Умный редактор раскладки: размер, прозрачность, вибро, Toggle, выбор клавиши, копирование
         if (editMode) {
+            val selectedBtn = layout.buttons.find { it.id == selectedBtnId }
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -265,29 +305,58 @@ private fun EmulationScreen(
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text("Разм.", color = NeonCyan, fontSize = 10.sp)
-                    Slider(value = layout.buttonSizeDp, onValueChange = { layout = layout.copy(buttonSizeDp = it) }, valueRange = 40f..74f, modifier = Modifier.width(84.dp))
+                    Slider(value = layout.buttonSizeDp, onValueChange = { layout = layout.copy(buttonSizeDp = it) }, valueRange = 40f..74f, modifier = Modifier.width(80.dp))
                     Text("Прозр.", color = NeonCyan, fontSize = 10.sp)
-                    Slider(value = layout.opacity, onValueChange = { layout = layout.copy(opacity = it) }, valueRange = 0.25f..0.95f, modifier = Modifier.width(78.dp))
-                    TextButton(onClick = {
-                        val extras = listOf("F", "Q", "G", "1", "2", "3", "4", "ALT", "ENTER")
-                        val nextKey = extras.firstOrNull { k -> layout.buttons.none { it.keyCode == k } } ?: "ENTER"
-                        val added = OverlayButtonConfig("btn_${System.currentTimeMillis()}", nextKey, nextKey, 0.5f, 0.5f)
-                        layout = layout.copy(buttons = layout.buttons + added)
-                        selectedBtnId = added.id
-                    }) { Text("+ Кнопка", color = NeonPurple, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
-                    if (selectedBtnId != null) {
+                    Slider(value = layout.opacity, onValueChange = { layout = layout.copy(opacity = it) }, valueRange = 0.25f..0.95f, modifier = Modifier.width(74.dp))
+                    TextButton(onClick = { showKeyPicker = true }) {
+                        Text("+ Клавиша", color = NeonPurple, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
+                    if (selectedBtn != null) {
                         TextButton(onClick = {
-                            layout = layout.copy(buttons = layout.buttons.filterNot { it.id == selectedBtnId })
+                            layout = layout.copy(
+                                buttons = layout.buttons.map {
+                                    if (it.id == selectedBtn.id) it.copy(isToggle = !it.isToggle) else it
+                                }
+                            )
+                        }) {
+                            Text(
+                                if (selectedBtn.isToggle) "Режим: Toggle" else "Режим: Hold",
+                                color = if (selectedBtn.isToggle) NeonGreen else NeonAmber,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                        TextButton(onClick = {
+                            layout = layout.copy(buttons = layout.buttons.filterNot { it.id == selectedBtn.id })
                             selectedBtnId = null
                         }) { Text("Удалить", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, fontSize = 11.sp) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(onClick = { layout = layout.copy(hapticEnabled = !layout.hapticEnabled) }) {
+                        Text(
+                            if (layout.hapticEnabled) "Вибро: ВКЛ" else "Вибро: ВЫКЛ",
+                            color = if (layout.hapticEnabled) NeonGreen else Color.Gray,
+                            fontSize = 11.sp
+                        )
+                    }
                     TextButton(onClick = { layout = layout.copy(buttons = TouchOverlayLayout.shooterPreset()) }) { Text("Шутер", color = Color.White, fontSize = 11.sp) }
                     TextButton(onClick = { layout = layout.copy(buttons = TouchOverlayLayout.rpgPreset()) }) { Text("RPG", color = Color.White, fontSize = 11.sp) }
                     TextButton(onClick = { layout = layout.copy(buttons = TouchOverlayLayout.minimalPreset()) }) { Text("Минимум", color = Color.White, fontSize = 11.sp) }
+                    if (allGames.size > 1) {
+                        TextButton(onClick = { showCopyLayoutDialog = true }) {
+                            Text("Копировать из...", color = NeonCyan, fontSize = 11.sp)
+                        }
+                    }
                 }
             }
         }
@@ -324,8 +393,10 @@ private fun EmulationScreen(
                     val xPx = (btn.xFraction * (screenSize.width - btnSizePx)).roundToInt()
                     val yPx = (btn.yFraction * (screenSize.height - btnSizePx)).roundToInt()
                     val isSelected = editMode && selectedBtnId == btn.id
+                    val isToggledOn = btn.isToggle && toggledBtnIds.contains(btn.id)
                     val accent = when {
                         isSelected -> NeonAmber
+                        isToggledOn -> NeonGreen
                         editMode -> NeonPurple
                         else -> NeonCyan
                     }
@@ -336,9 +407,9 @@ private fun EmulationScreen(
                             .offset { IntOffset(xPx, yPx) }
                             .size(layout.buttonSizeDp.dp)
                             .clip(CircleShape)
-                            .background(accent.copy(alpha = layout.opacity * 0.42f))
-                            .border(if (isSelected) 2.5.dp else 1.5.dp, accent.copy(alpha = layout.opacity), CircleShape)
-                            .pointerInput(editMode, screenSize, layout.buttonSizeDp) {
+                            .background(accent.copy(alpha = if (isToggledOn) 0.58f else layout.opacity * 0.42f))
+                            .border(if (isSelected || isToggledOn) 2.5.dp else 1.5.dp, accent.copy(alpha = layout.opacity), CircleShape)
+                            .pointerInput(editMode, screenSize, layout.buttonSizeDp, btn.isToggle, layout.hapticEnabled) {
                                 if (editMode) {
                                     detectDragGestures(
                                         onDragStart = { selectedBtnId = btn.id },
@@ -358,9 +429,23 @@ private fun EmulationScreen(
                                             )
                                         }
                                     )
+                                } else if (btn.isToggle) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            vibrateIfEnabled()
+                                            if (toggledBtnIds.contains(btn.id)) {
+                                                toggledBtnIds.remove(btn.id)
+                                                inputBridge.onKeyEvent(btn.keyCode, false)
+                                            } else {
+                                                toggledBtnIds.add(btn.id)
+                                                inputBridge.onKeyEvent(btn.keyCode, true)
+                                            }
+                                        }
+                                    )
                                 } else {
                                     detectTapGestures(
                                         onPress = {
+                                            vibrateIfEnabled()
                                             inputBridge.onKeyEvent(btn.keyCode, true)
                                             tryAwaitRelease()
                                             inputBridge.onKeyEvent(btn.keyCode, false)
@@ -369,12 +454,22 @@ private fun EmulationScreen(
                                 }
                             }
                     ) {
-                        Text(
-                            text = btn.label,
-                            color = Color.White.copy(alpha = (layout.opacity + 0.25f).coerceAtMost(1f)),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = btn.label,
+                                color = Color.White.copy(alpha = (layout.opacity + 0.25f).coerceAtMost(1f)),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (btn.isToggle) {
+                                Text(
+                                    text = if (isToggledOn) "ON" else "TGL",
+                                    color = if (isToggledOn) Color.Black else NeonGreen,
+                                    fontSize = 7.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -388,11 +483,84 @@ private fun EmulationScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 onKeyPress = { key ->
+                    vibrateIfEnabled()
                     inputBridge.onKeyEvent(key, true)
                     inputBridge.onKeyEvent(key, false)
                 }
             )
         }
+    }
+
+    if (showKeyPicker) {
+        val availableKeys = listOf(
+            "F", "Q", "G", "C", "V", "X", "Z", "M", "I", "B",
+            "1", "2", "3", "4", "5", "SHIFT", "CTRL", "ALT", "SPACE", "ENTER", "TAB", "ESC",
+            "MOUSE_LEFT", "MOUSE_RIGHT"
+        )
+        AlertDialog(
+            onDismissRequest = { showKeyPicker = false },
+            title = { Text("Выбрать клавишу для кнопки") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    availableKeys.chunked(4).forEach { rowKeys ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            rowKeys.forEach { keyCode ->
+                                val shortLabel = when (keyCode) {
+                                    "MOUSE_LEFT" -> "LMB"
+                                    "MOUSE_RIGHT" -> "RMB"
+                                    "SPACE" -> "SPC"
+                                    else -> keyCode
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val added = OverlayButtonConfig(
+                                            id = "btn_${System.currentTimeMillis()}",
+                                            label = shortLabel,
+                                            keyCode = keyCode,
+                                            xFraction = 0.5f,
+                                            yFraction = 0.5f,
+                                            isToggle = false
+                                        )
+                                        layout = layout.copy(buttons = layout.buttons + added)
+                                        selectedBtnId = added.id
+                                        showKeyPicker = false
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(shortLabel, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showKeyPicker = false }) { Text("Отмена") } }
+        )
+    }
+
+    if (showCopyLayoutDialog) {
+        val otherGames = allGames.filter { it.id != game.id }
+        AlertDialog(
+            onDismissRequest = { showCopyLayoutDialog = false },
+            title = { Text("Скопировать раскладку из игры") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    otherGames.forEach { other ->
+                        OutlinedButton(
+                            onClick = {
+                                layout = store.loadOverlayLayout(other.id)
+                                showCopyLayoutDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(other.title)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showCopyLayoutDialog = false }) { Text("Закрыть") } }
+        )
     }
 }
 

@@ -39,6 +39,10 @@ data class GameProfile(
     val fastNan: Boolean = true,
     val fastRound: Boolean = true,
     val esync: Boolean = true,
+    val dxvkAsync: Boolean = true,
+    val presentMode: String = "mailbox",
+    val box64CallRet: Boolean = true,
+    val shaderCacheEnabled: Boolean = true,
     val cpuAffinity: CpuAffinityPreset = CpuAffinityPreset.GAMING_CORES,
     val tuDebug: String = "noconform",
     val fpsLimit: Int = 60,
@@ -51,6 +55,7 @@ data class GameEntry(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val executablePath: String,
+    val displayPath: String = "",
     val workingDir: String = "",
     val profileId: String,
     val arguments: String = "",
@@ -85,7 +90,8 @@ data class OverlayButtonConfig(
     val label: String,
     val keyCode: String,
     val xFraction: Float,
-    val yFraction: Float
+    val yFraction: Float,
+    val isToggle: Boolean = false
 )
 
 @Serializable
@@ -94,23 +100,24 @@ data class TouchOverlayLayout(
     val opacity: Float = 0.65f,
     val showJoystick: Boolean = true,
     val showTouchpadMouse: Boolean = true,
+    val hapticEnabled: Boolean = true,
     val buttons: List<OverlayButtonConfig> = shooterPreset()
 ) {
     companion object {
         fun shooterPreset(): List<OverlayButtonConfig> = listOf(
-            OverlayButtonConfig("run", "RUN", "SHIFT", 0.24f, 0.78f),
+            OverlayButtonConfig("run", "RUN", "SHIFT", 0.24f, 0.78f, isToggle = true),
             OverlayButtonConfig("lmb", "FIRE", "MOUSE_LEFT", 0.78f, 0.72f),
-            OverlayButtonConfig("rmb", "AIM", "MOUSE_RIGHT", 0.89f, 0.52f),
+            OverlayButtonConfig("rmb", "AIM", "MOUSE_RIGHT", 0.89f, 0.52f, isToggle = true),
             OverlayButtonConfig("spc", "JUMP", "SPACE", 0.89f, 0.76f),
             OverlayButtonConfig("e", "USE", "E", 0.75f, 0.48f),
             OverlayButtonConfig("r", "RELOAD", "R", 0.65f, 0.68f),
-            OverlayButtonConfig("c", "CROUCH", "CTRL", 0.65f, 0.84f),
+            OverlayButtonConfig("c", "CROUCH", "CTRL", 0.65f, 0.84f, isToggle = true),
             OverlayButtonConfig("tab", "TAB", "TAB", 0.44f, 0.87f),
             OverlayButtonConfig("esc", "ESC", "ESC", 0.54f, 0.87f)
         )
 
         fun rpgPreset(): List<OverlayButtonConfig> = listOf(
-            OverlayButtonConfig("run", "RUN", "SHIFT", 0.24f, 0.78f),
+            OverlayButtonConfig("run", "RUN", "SHIFT", 0.24f, 0.78f, isToggle = true),
             OverlayButtonConfig("lmb", "ATK", "MOUSE_LEFT", 0.80f, 0.72f),
             OverlayButtonConfig("rmb", "BLK", "MOUSE_RIGHT", 0.89f, 0.54f),
             OverlayButtonConfig("spc", "DODGE", "SPACE", 0.89f, 0.78f),

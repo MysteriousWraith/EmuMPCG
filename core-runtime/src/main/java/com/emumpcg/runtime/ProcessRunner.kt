@@ -22,9 +22,9 @@ class ProcessRunner(private val context: Context) {
         env: Map<String, String>,
         gpuInfo: String
     ): Flow<String> = flow {
-        emit("[EmuMPCG v0.5] Инициализация контейнера: ${game.title}")
+        emit("[EmuMPCG v0.6] Инициализация контейнера: ${game.title}")
         emit("[HW] $gpuInfo")
-        emit("[PROFILE] ${profile.name} | ${profile.resolution} | ${profile.fpsLimit} FPS | BigBlock=${profile.bigBlock}")
+        emit("[PROFILE] ${profile.name} | ${profile.resolution} | ${profile.fpsLimit} FPS | BigBlock=${profile.bigBlock} | Async=${profile.dxvkAsync}")
 
         val deployedDlls = containerManager.deployDllsToContainer(game.id, profile)
         if (deployedDlls > 0) {
@@ -42,10 +42,10 @@ class ProcessRunner(private val context: Context) {
         val wineBin = containerManager.findInstalledWineBinary()
         val translatorBin = containerManager.findInstalledTranslatorBinary()
         emit("[RUNTIME] Wine: ${wineBin?.let { File(it).name } ?: "не установлен (скачай WCP Wine в Драйверах)"}")
-        emit("[RUNTIME] Translator: ${translatorBin?.let { File(it).name } ?: "не установлен (скачай FEX/Box64 в Драйверах)"}")
+        emit("[RUNTIME] Translator: ${translatorBin?.let { File(it).name } ?: "не установлен (скачай Box64/FEX в Драйверах)"}")
 
         if (wineBin == null) {
-            emit("[READY] Контейнер drive_c и launch.sh готовы. Установи WCP Wine/Proton во вкладке «Драйверы» или подключи Termux:X11.")
+            emit("[READY] Контейнер drive_c и launch.sh готовы. Установи WCP Wine/Proton во вкладке «Драйверы» или открой Termux:X11.")
             return@flow
         }
 
@@ -69,7 +69,7 @@ class ProcessRunner(private val context: Context) {
             val code = process.waitFor()
             emit("[EXEC] Завершено с кодом: $code")
         } catch (e: Exception) {
-            emit("[EXEC-INFO] Прямой execve ограничен политикой Android SELinux (${e.message}). Используй launch.sh через Termux/X11 мост.")
+            emit("[EXEC-INFO] Прямой execve ограничен Android SELinux (${e.message}). Используй команду Termux из вкладки «Диск C:».")
         } finally {
             activeProcess = null
         }
