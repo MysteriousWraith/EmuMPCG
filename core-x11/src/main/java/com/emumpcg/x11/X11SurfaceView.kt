@@ -14,7 +14,7 @@ class X11SurfaceView @JvmOverloads constructor(
 ) : SurfaceView(context, attrs), SurfaceHolder.Callback {
 
     private var statusTitle: String = "EmuMPCG X11 Surface"
-    private var statusSubtitle: String = "Готово к подключению X11-сервера (v0.4)"
+    private var statusSubtitle: String = "Нативное ядро NDK активно"
 
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#E2E8F0")
@@ -24,7 +24,7 @@ class X11SurfaceView @JvmOverloads constructor(
 
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#38BDF8")
-        textSize = 28f
+        textSize = 26f
         textAlign = Paint.Align.CENTER
     }
 
@@ -43,17 +43,9 @@ class X11SurfaceView @JvmOverloads constructor(
         drawFrame()
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        drawFrame()
-    }
-
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        drawFrame()
-    }
-
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        // Нативный X11 surface release (v0.4)
-    }
+    override fun surfaceCreated(holder: SurfaceHolder) { drawFrame() }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { drawFrame() }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {}
 
     private fun drawFrame() {
         val canvas: Canvas = holder.lockCanvas() ?: return

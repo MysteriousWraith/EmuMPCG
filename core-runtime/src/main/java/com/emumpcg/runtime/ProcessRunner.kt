@@ -18,17 +18,26 @@ class ProcessRunner(private val context: Context) {
     fun launchDiagnostics(
         game: GameEntry,
         profile: GameProfile,
-        env: Map<String, String>
+        env: Map<String, String>,
+        gpuInfo: String
     ): Flow<String> = flow {
-        emit("[EmuMPCG v0.3] Старт сессии: ${game.title}")
-        emit("[EmuMPCG] Профиль: ${profile.name} | ${profile.resolution} | ${profile.fpsLimit} FPS")
-        emit("[EmuMPCG] CPU Affinity: ${profile.cpuAffinity.label} | BigBlock=${profile.bigBlock}")
-        emit("[EmuMPCG] Драйвер: ${profile.driver.label} (TU_DEBUG=${profile.tuDebug})")
+        emit("[EmuMPCG v0.4 NDK] Старт: ${game.title}")
+        emit("[HW] $gpuInfo")
+        emit("[PROFILE] ${profile.name} | ${profile.resolution} | ${profile.fpsLimit} FPS | BigBlock=${profile.bigBlock}")
+        val customTurnip = env["ADRENOTOOLS_DRIVER_PATH"]
+        if (customTurnip != null) {
+            emit("[GPU] Подключён кастомный драйвер: ${File(customTurnip).name}")
+        } else {
+            emit("[GPU] Драйвер: ${profile.driver.label} (кастомный .so не выбран)")
+        }
+        val customDxvk = env["EMUMPCG_DXVK_DIR"]
+        if (customDxvk != null) {
+            emit("[DXVK] Папка DXVK: ${File(customDxvk).name}")
+        }
 
         val loader = File(nativeLibDir(), "libemumpcg_loader.so")
         if (!loader.exists()) {
-            emit("[INFO] Нативный слой Wine+Box64+X11 подключается в v0.4.")
-            emit("[OK] Среда готова (${env.size} env-флагов). Тестируй стик, тачпад мыши и редактор кнопок!")
+            emit("[OK] Нативное ядро libemumpcg_core.so активно (${env.size} env-флагов). Ожидание Wine/X11-рантайма.")
             return@flow
         }
 

@@ -12,6 +12,7 @@ import com.emumpcg.runtime.GraphicsDriver
 import com.emumpcg.runtime.PackageType
 import com.emumpcg.runtime.RuntimePackage
 import com.emumpcg.runtime.TouchOverlayLayout
+import com.emumpcg.x11.NativeCoreBridge
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -19,6 +20,8 @@ import java.io.File
 data class DeviceTelemetry(
     val model: String,
     val chip: String,
+    val gpuInfo: String,
+    val cpuInfo: String,
     val availRamGb: Double,
     val totalRamGb: Double
 )
@@ -42,6 +45,8 @@ class LauncherStore(private val context: Context) {
         return DeviceTelemetry(
             model = Build.MODEL,
             chip = chip,
+            gpuInfo = NativeCoreBridge.probeGpu(),
+            cpuInfo = NativeCoreBridge.probeCpu(),
             availRamGb = memInfo.availMem / (1024.0 * 1024.0 * 1024.0),
             totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
         )
@@ -175,42 +180,41 @@ class LauncherStore(private val context: Context) {
 
         val fallback = listOf(
             RuntimePackage(
+                id = "mrpurple_t31v2",
+                name = "Turnip Mr. Purple T31v2-toasted (A6xx/A7xx/A8xx)",
+                version = "27.0.0-T31v2",
+                author = "Mr. Purple",
+                type = PackageType.DRIVER,
+                downloadUrl = "https://github.com/MrPurple666/purple-turnip/releases/download/vturnip_mrpurple_T31v2-toasted.adpkg/turnip_mrpurple_T31v2-toasted.adpkg.zip",
+                sizeMb = 4
+            ),
+            RuntimePackage(
                 id = "dxvk_2_4_1",
-                name = "DXVK 2.4.1 (DX9–DX11 -> Vulkan)",
+                name = "DXVK 2.4.1 Official (DX9–DX11 -> Vulkan)",
                 version = "2.4.1",
+                author = "Official",
                 type = PackageType.DXVK,
                 downloadUrl = "https://github.com/doitsujin/dxvk/releases/download/v2.4.1/dxvk-2.4.1.tar.gz",
                 sizeMb = 14
             ),
             RuntimePackage(
                 id = "dxvk_1_10_3",
-                name = "DXVK 1.10.3 (Старые игры / OpenGL)",
+                name = "DXVK 1.10.3 Legacy (Старые игры)",
                 version = "1.10.3",
+                author = "Official",
                 type = PackageType.DXVK,
                 downloadUrl = "https://github.com/doitsujin/dxvk/releases/download/v1.10.3/dxvk-1.10.3.tar.gz",
                 sizeMb = 12
-            ),
-            RuntimePackage(
-                id = "box64_0_3_2",
-                name = "Box64 Dynarec ARM64 (v0.4 ядро)",
-                version = "0.3.2",
-                type = PackageType.BOX64,
-                downloadUrl = "https://github.com/ptitSeb/box64/releases",
-                sizeMb = 9
-            ),
-            RuntimePackage(
-                id = "wine_9_22_bionic",
-                name = "Wine 9.22 Bionic ARM64 (v0.4 ядро)",
-                version = "9.22",
-                type = PackageType.WINE,
-                downloadUrl = "https://github.com/MysteriousWraith/EmuMPCG/releases",
-                sizeMb = 148
             )
         )
 
         val merged = (cached + fallback).distinctBy { it.id }
         return merged.map { pkg ->
-            pkg.copy(installed = containerManager.isPackageInstalled(pkg))
+            val installed = containerManager.isPackageInstalled(pkg)
+            pkg.copy(
+                installed = installed,
+                installedMeta = if (installed) containerManager.readPackageMeta(pkg) else ""
+            )
         }
     }
 }

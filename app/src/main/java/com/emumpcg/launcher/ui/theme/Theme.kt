@@ -12,6 +12,7 @@ val CyberBorder = Color(0xFF1E2D4A)
 val NeonCyan = Color(0xFF38BDF8)
 val NeonPurple = Color(0xFFA855F7)
 val NeonGreen = Color(0xFF22C55E)
+val NeonAmber = Color(0xFFF59E0B)
 
 private val EmuGamingColors = darkColorScheme(
     primary = NeonCyan,

@@ -6,14 +6,14 @@ object EnvBuilder {
     fun buildEnvironment(
         game: GameEntry,
         profile: GameProfile,
-        winePrefix: File,
-        tmpDir: File,
+        containerManager: ContainerManager,
         display: String = ":0"
     ): Map<String, String> {
+        val winePrefix = containerManager.getWinePrefixDir(game.id)
         val env = linkedMapOf(
             "DISPLAY" to display,
             "WINEPREFIX" to winePrefix.absolutePath,
-            "TMPDIR" to tmpDir.absolutePath,
+            "TMPDIR" to containerManager.tmpDir.absolutePath,
             "WINEESYNC" to if (profile.esync) "1" else "0",
             "WINEFSYNC" to "0",
             "BOX64_DYNAREC" to "1",
@@ -28,9 +28,19 @@ object EnvBuilder {
             "TU_DEBUG" to profile.tuDebug,
             "EMUMPCG_CPU_AFFINITY" to profile.cpuAffinity.mask,
             "EMUMPCG_RESOLUTION" to profile.resolution,
-            "EMUMPCG_DXVK_VERSION" to profile.dxvkVersion,
             "EMUMPCG_GAME_EXE" to game.executablePath
         )
+
+        val turnipDir = containerManager.getPackageDirById(PackageType.DRIVER, profile.selectedTurnipId)
+        val turnipSo = containerManager.findPrimarySoPath(turnipDir)
+        if (turnipSo != null) {
+            env["ADRENOTOOLS_DRIVER_PATH"] = turnipSo
+        }
+
+        val dxvkDir = containerManager.getPackageDirById(PackageType.DXVK, profile.selectedDxvkId)
+        if (dxvkDir != null) {
+            env["EMUMPCG_DXVK_DIR"] = dxvkDir.absolutePath
+        }
 
         if (profile.showHud) {
             env["DXVK_HUD"] = "fps,devinfo,memory,frametimes"

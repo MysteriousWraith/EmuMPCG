@@ -83,13 +83,15 @@ fun EmuLauncherApp(
     store: LauncherStore,
     onLaunchGame: (GameEntry, GameProfile) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var games by remember { mutableStateOf(store.loadGames()) }
     var profiles by remember { mutableStateOf(store.loadProfiles()) }
     var packages by remember { mutableStateOf(store.loadCatalogPackages()) }
     val telemetry = remember { store.readTelemetry() }
 
-    var showAddGameDialog by remember { mutableStateOf(false) }
+    var showGameDialog by remember { mutableStateOf(false) }
+    var editingGame by remember { mutableStateOf<GameEntry?>(null) }
     var editingProfile by remember { mutableStateOf<GameProfile?>(null) }
     var creatingProfile by remember { mutableStateOf(false) }
 
@@ -98,6 +100,64 @@ fun EmuLauncherApp(
     var activeDownloadId by remember { mutableStateOf<String?>(null) }
     var isRefreshingCatalog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val localPackageImporter = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && idx >= 0) c.getString(idx) else "local_driver.zip"
+            } ?: "local_driver.zip"
+            val lower = fileName.lowercase()
+            val guessedType = when {
+                "dxvk" in lower || "sarek" in lower -> PackageType.DXVK
+                "vkd3d" in lower -> PackageType.VKD3D
+                "box64" in lower || "fex" in lower -> PackageType.TRANSLATOR
+                "wine" in lower || "proton" in lower -> PackageType.WINE
+                else -> PackageType.DRIVER
+            }
+            val importedPkg = RuntimePackage(
+                id = "local_${fileName.hashCode()}",
+                name = fileName.substringBeforeLast("."),
+                version = "local",
+                author = "Локальный",
+                type = guessedType,
+                downloadUrl = "local://$fileName",
+                sizeMb = 1
+            )
+            activeDownloadId = importedPkg.id
+            downloadProgress = 0.2f
+            downloadStatus = "Импорт $fileName..."
+            scope.launch {
+                val stream = context.contentResolver.openInputStream(uri)
+                if (stream != null) {
+                    val res = PackageDownloader.importLocalStream(
+                        inputStream = stream,
+                        fileName = fileName,
+                        targetDir = store.containerManager.getPackageDir(importedPkg),
+                        tmpDir = store.containerManager.tmpDir,
+                        onProgress = { pct, msg ->
+                            downloadProgress = pct
+                            downloadStatus = msg
+                        }
+                    )
+                    res.fold(
+                        onSuccess = { meta ->
+                            val updatedLive = (packages.filterNot { it.id == importedPkg.id }) + importedPkg.copy(installed = true, installedMeta = meta)
+                            store.saveLiveCatalog(updatedLive)
+                            packages = store.loadCatalogPackages()
+                            downloadStatus = "Импортирован: $fileName ($meta)"
+                        },
+                        onFailure = { err ->
+                            downloadStatus = "Ошибка импорта: ${err.message}"
+                        }
+                    )
+                }
+                activeDownloadId = null
+            }
+        }
+    }
 
     Scaffold(
         containerColor = CyberBg,
@@ -110,7 +170,7 @@ fun EmuLauncherApp(
         floatingActionButton = {
             when (selectedTab) {
                 0 -> FloatingActionButton(
-                    onClick = { showAddGameDialog = true },
+                    onClick = { editingGame = null; showGameDialog = true },
                     containerColor = NeonCyan,
                     contentColor = Color(0xFF041C2C)
                 ) {
@@ -153,7 +213,9 @@ fun EmuLauncherApp(
                 0 -> GamesTab(
                     games = games,
                     profiles = profiles,
+                    installedPackages = packages.filter { it.installed },
                     onLaunch = onLaunchGame,
+                    onEdit = { editingGame = it; showGameDialog = true },
                     onDelete = { target ->
                         games = games.filterNot { it.id == target.id }
                         store.saveGames(games)
@@ -161,6 +223,7 @@ fun EmuLauncherApp(
                 )
                 1 -> ProfilesTab(
                     profiles = profiles,
+                    installedPackages = packages.filter { it.installed },
                     onEdit = { editingProfile = it },
                     onDelete = { target ->
                         if (profiles.size > 1) {
@@ -177,27 +240,28 @@ fun EmuLauncherApp(
                     isRefreshing = isRefreshingCatalog,
                     onRefreshGitHub = {
                         isRefreshingCatalog = true
-                        downloadStatus = "Загрузка свежих релизов Turnip / DXVK / VKD3D с GitHub..."
+                        downloadStatus = "Опрос 7 репозиториев (Mr. Purple, StevenMXZ, K11MCH1, Weab-chan, WCP Hub, DXVK, VKD3D)..."
                         scope.launch {
                             val fetched = DriverCatalogFetcher.fetchLivePackages()
                             fetched.fold(
                                 onSuccess = { list ->
                                     store.saveLiveCatalog(list)
                                     packages = store.loadCatalogPackages()
-                                    downloadStatus = "Обновлено с GitHub: найдено ${list.size} драйверов и пакетов!"
+                                    downloadStatus = "Загружено с GitHub: ${list.size} драйверов и WCP-пакетов!"
                                 },
                                 onFailure = { err ->
-                                    downloadStatus = "Ошибка GitHub API: ${err.message}"
+                                    downloadStatus = "GitHub API: ${err.message}"
                                 }
                             )
                             isRefreshingCatalog = false
                         }
                     },
+                    onImportLocal = { localPackageImporter.launch(arrayOf("*/*")) },
                     onDownload = { pkg, customUrl ->
                         val urlToUse = customUrl.ifBlank { pkg.downloadUrl }
                         activeDownloadId = pkg.id
                         downloadProgress = 0f
-                        downloadStatus = "Запуск загрузки ${pkg.name}..."
+                        downloadStatus = "Скачивание ${pkg.name}..."
                         scope.launch {
                             val res = PackageDownloader.downloadAndInstall(
                                 urlString = urlToUse,
@@ -209,8 +273,8 @@ fun EmuLauncherApp(
                                 }
                             )
                             downloadStatus = res.fold(
-                                onSuccess = { "Установлено: ${pkg.name}" },
-                                onFailure = { "Ошибка: ${it.message ?: "не удалось скачать"}" }
+                                onSuccess = { meta -> "Установлено: ${pkg.name} ($meta)" },
+                                onFailure = { err -> "Ошибка: ${err.message ?: "не удалось скачать"}" }
                             )
                             activeDownloadId = null
                             packages = store.loadCatalogPackages()
@@ -226,19 +290,20 @@ fun EmuLauncherApp(
         }
     }
 
-    if (showAddGameDialog) {
-        AddGameDialog(
+    if (showGameDialog) {
+        GameEditorDialog(
+            initial = editingGame,
             profiles = profiles,
-            onDismiss = { showAddGameDialog = false },
-            onAdd = { title, exePath, profileId ->
-                val updated = games + GameEntry(
-                    title = title,
-                    executablePath = exePath,
-                    profileId = profileId
-                )
-                games = updated
-                store.saveGames(updated)
-                showAddGameDialog = false
+            onDismiss = { showGameDialog = false; editingGame = null },
+            onSave = { saved ->
+                games = if (editingGame == null) {
+                    games + saved
+                } else {
+                    games.map { if (it.id == saved.id) saved else it }
+                }
+                store.saveGames(games)
+                showGameDialog = false
+                editingGame = null
             }
         )
     }
@@ -246,11 +311,9 @@ fun EmuLauncherApp(
     if (creatingProfile || editingProfile != null) {
         ProfileEditorDialog(
             initial = editingProfile ?: GameProfile(name = "Мой пресет FPS"),
+            installedPackages = packages.filter { it.installed },
             isNew = creatingProfile,
-            onDismiss = {
-                creatingProfile = false
-                editingProfile = null
-            },
+            onDismiss = { creatingProfile = false; editingProfile = null },
             onSave = { saved ->
                 profiles = if (creatingProfile) {
                     profiles + saved
@@ -267,13 +330,13 @@ fun EmuLauncherApp(
 
 @Composable
 private fun GamingHeader(telemetry: DeviceTelemetry, storageMb: Long) {
-    val gradient = Brush.horizontalGradient(listOf(Color(0xFF0E172A), Color(0xFF1A103C)))
+    val gradient = Brush.horizontalGradient(listOf(Color(0xFF0E172A), Color(0xFF1F1147)))
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(gradient)
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -281,21 +344,22 @@ private fun GamingHeader(telemetry: DeviceTelemetry, storageMb: Long) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "EmuMPCG",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
-                )
+                Text("EmuMPCG", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                 Spacer(Modifier.width(8.dp))
-                BadgeChip("v0.3", NeonPurple)
+                BadgeChip("v0.4 NDK", NeonPurple)
             }
             BadgeChip("${storageMb} МБ", NeonCyan)
         }
         Spacer(Modifier.height(6.dp))
+        Text(
+            text = telemetry.gpuInfo,
+            style = MaterialTheme.typography.labelSmall,
+            color = NeonCyan,
+            fontWeight = FontWeight.SemiBold
+        )
         val ramStr = String.format(Locale.US, "%.1f / %.1f ГБ ОЗУ", telemetry.availRamGb, telemetry.totalRamGb)
         Text(
-            text = "${telemetry.model} • ${telemetry.chip} • Свободно $ramStr",
+            text = "${telemetry.model} • ${telemetry.cpuInfo} • $ramStr",
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFF94A3B8)
         )
@@ -319,7 +383,9 @@ private fun BadgeChip(text: String, accent: Color) {
 private fun GamesTab(
     games: List<GameEntry>,
     profiles: List<GameProfile>,
+    installedPackages: List<RuntimePackage>,
     onLaunch: (GameEntry, GameProfile) -> Unit,
+    onEdit: (GameEntry) -> Unit,
     onDelete: (GameEntry) -> Unit
 ) {
     LazyColumn(
@@ -328,6 +394,7 @@ private fun GamesTab(
     ) {
         items(games, key = { it.id }) { game ->
             val profile = profiles.find { it.id == game.profileId } ?: profiles.first()
+            val turnipName = installedPackages.find { it.id == profile.selectedTurnipId }?.name
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -341,21 +408,26 @@ private fun GamesTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(game.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                    IconButton(onClick = { onDelete(game) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color(0xFF94A3B8))
+                    Text(game.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
+                    Row {
+                        IconButton(onClick = { onEdit(game) }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Изменить", tint = NeonCyan)
+                        }
+                        IconButton(onClick = { onDelete(game) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color(0xFF94A3B8))
+                        }
                     }
                 }
-                Text(
-                    game.executablePath,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF64748B)
-                )
+                Text(game.executablePath, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     BadgeChip(profile.resolution, NeonCyan)
                     BadgeChip("${profile.fpsLimit} FPS", NeonGreen)
                     BadgeChip("BigBlock ${profile.bigBlock}", NeonPurple)
+                    if (turnipName != null) BadgeChip(turnipName.take(22), NeonAmber)
                 }
                 Spacer(Modifier.height(14.dp))
                 Button(
@@ -376,6 +448,7 @@ private fun GamesTab(
 @Composable
 private fun ProfilesTab(
     profiles: List<GameProfile>,
+    installedPackages: List<RuntimePackage>,
     onEdit: (GameProfile) -> Unit,
     onDelete: (GameProfile) -> Unit
 ) {
@@ -384,6 +457,8 @@ private fun ProfilesTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(profiles, key = { it.id }) { profile ->
+            val turnipPkg = installedPackages.find { it.id == profile.selectedTurnipId }
+            val dxvkPkg = installedPackages.find { it.id == profile.selectedDxvkId }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -397,7 +472,7 @@ private fun ProfilesTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(profile.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(profile.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
                     Row {
                         IconButton(onClick = { onEdit(profile) }) {
                             Icon(Icons.Default.Edit, contentDescription = "Изменить", tint = NeonCyan)
@@ -410,9 +485,9 @@ private fun ProfilesTab(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("${profile.resolution} • ${profile.driver.label} • ${profile.fpsLimit} FPS", style = MaterialTheme.typography.bodySmall, color = NeonCyan)
-                Text("Box64: ${profile.box64Preset.label} | BigBlock=${profile.bigBlock} | FastNaN=${if (profile.fastNan) "ON" else "OFF"}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
-                Text("CPU: ${profile.cpuAffinity.label} | DXVK ${profile.dxvkVersion} | TU_DEBUG=${profile.tuDebug}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                Text("${profile.resolution} • ${profile.fpsLimit} FPS • ${profile.cpuAffinity.label}", style = MaterialTheme.typography.bodySmall, color = NeonCyan)
+                Text("GPU: ${turnipPkg?.name ?: profile.driver.label}", style = MaterialTheme.typography.bodySmall, color = NeonAmber)
+                Text("DXVK: ${dxvkPkg?.name ?: profile.dxvkVersion} | Box64 BigBlock=${profile.bigBlock}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
             }
         }
     }
@@ -426,34 +501,55 @@ private fun PackagesTab(
     downloadStatus: String?,
     isRefreshing: Boolean,
     onRefreshGitHub: () -> Unit,
+    onImportLocal: () -> Unit,
     onDownload: (RuntimePackage, String) -> Unit,
     onRemove: (RuntimePackage) -> Unit
 ) {
     var selectedFilter by remember { mutableStateOf<PackageType?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
     var customUrlPkg by remember { mutableStateOf<RuntimePackage?>(null) }
 
-    val filtered = remember(packages, selectedFilter) {
-        if (selectedFilter == null) packages else packages.filter { it.type == selectedFilter }
+    val filtered = remember(packages, selectedFilter, searchQuery) {
+        packages.filter { pkg ->
+            val matchType = selectedFilter == null || pkg.type == selectedFilter
+            val matchQuery = searchQuery.isBlank() ||
+                pkg.name.contains(searchQuery, ignoreCase = true) ||
+                pkg.author.contains(searchQuery, ignoreCase = true)
+            matchType && matchQuery
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Каталог драйверов (${filtered.size})", fontWeight = FontWeight.Bold, color = Color.White)
-            FilledTonalButton(
+            Button(
                 onClick = onRefreshGitHub,
-                enabled = !isRefreshing && activeDownloadId == null
+                enabled = !isRefreshing && activeDownloadId == null,
+                modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (isRefreshing) "Загрузка..." else "Обновить с GitHub")
+                Text(if (isRefreshing) "Обновление..." else "GitHub (7 репо)", fontSize = 12.sp)
+            }
+            OutlinedButton(
+                onClick = onImportLocal,
+                enabled = activeDownloadId == null
+            ) {
+                Text("Импорт .zip/.wcp", fontSize = 12.sp)
             }
         }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("Поиск (Purple, StevenMXZ, DXVK, Sarek, FEX...)", fontSize = 13.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+        )
 
         Row(
             modifier = Modifier
@@ -465,7 +561,7 @@ private fun PackagesTab(
             FilterChip(
                 selected = selectedFilter == null,
                 onClick = { selectedFilter = null },
-                label = { Text("Все") }
+                label = { Text("Все (${packages.size})") }
             )
             PackageType.entries.forEach { type ->
                 FilterChip(
@@ -503,12 +599,18 @@ private fun PackagesTab(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(filtered, key = { it.id }) { pkg ->
+                val authorColor = when (pkg.author) {
+                    "Mr. Purple" -> NeonPurple
+                    "StevenMXZ", "K11MCH1" -> NeonCyan
+                    "WCP Hub" -> NeonAmber
+                    else -> NeonGreen
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(CyberCard)
-                        .border(1.dp, if (pkg.installed) NeonGreen.copy(alpha = 0.5f) else CyberBorder, RoundedCornerShape(14.dp))
+                        .border(1.dp, if (pkg.installed) NeonGreen.copy(alpha = 0.55f) else CyberBorder, RoundedCornerShape(14.dp))
                         .padding(14.dp)
                 ) {
                     Row(
@@ -516,41 +618,36 @@ private fun PackagesTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(pkg.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.weight(1f))
-                        if (pkg.installed) {
-                            Spacer(Modifier.width(8.dp))
-                            BadgeChip("УСТАНОВЛЕН", NeonGreen)
-                        }
+                        BadgeChip(pkg.author, authorColor)
+                        if (pkg.installed) BadgeChip("УСТАНОВЛЕН", NeonGreen)
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(pkg.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
                     Text(
                         "${pkg.type.label} • v${pkg.version} • ~${pkg.sizeMb} МБ",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8)
                     )
+                    if (pkg.installed && pkg.installedMeta.isNotBlank()) {
+                        Text(pkg.installedMeta, style = MaterialTheme.typography.labelSmall, color = NeonGreen)
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (pkg.installed) {
                             OutlinedButton(
                                 onClick = { onRemove(pkg) },
                                 enabled = activeDownloadId == null
-                            ) {
-                                Text("Удалить")
-                            }
+                            ) { Text("Удалить") }
                         } else {
                             Button(
                                 onClick = { onDownload(pkg, "") },
                                 enabled = activeDownloadId == null
-                            ) {
-                                Text("Скачать")
-                            }
+                            ) { Text("Скачать") }
                         }
                         TextButton(
                             onClick = { customUrlPkg = pkg },
                             enabled = activeDownloadId == null
-                        ) {
-                            Text("Своя ссылка")
-                        }
+                        ) { Text("Своя ссылка") }
                     }
                 }
             }
@@ -566,7 +663,7 @@ private fun PackagesTab(
                 OutlinedTextField(
                     value = urlText,
                     onValueChange = { urlText = it },
-                    label = { Text("Прямой URL (.zip / .tar.gz)") },
+                    label = { Text("Прямой URL (.zip / .tar.gz / .wcp)") },
                     singleLine = true
                 )
             },
@@ -577,9 +674,7 @@ private fun PackagesTab(
                         onDownload(pkg, urlText.trim())
                         customUrlPkg = null
                     }
-                ) {
-                    Text("Загрузить")
-                }
+                ) { Text("Загрузить") }
             },
             dismissButton = {
                 TextButton(onClick = { customUrlPkg = null }) { Text("Отмена") }
@@ -589,15 +684,19 @@ private fun PackagesTab(
 }
 
 @Composable
-private fun AddGameDialog(
+private fun GameEditorDialog(
+    initial: GameEntry?,
     profiles: List<GameProfile>,
     onDismiss: () -> Unit,
-    onAdd: (String, String, String) -> Unit
+    onSave: (GameEntry) -> Unit
 ) {
     val context = LocalContext.current
-    var title by remember { mutableStateOf("") }
-    var exePath by remember { mutableStateOf("/sdcard/Download/Game/game.exe") }
-    var selectedProfileIndex by remember { mutableIntStateOf(0) }
+    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var exePath by remember { mutableStateOf(initial?.executablePath ?: "/sdcard/Download/Game/game.exe") }
+    var selectedProfileIndex by remember {
+        val idx = profiles.indexOfFirst { it.id == initial?.profileId }.coerceAtLeast(0)
+        mutableIntStateOf(idx)
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -616,35 +715,21 @@ private fun AddGameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Добавить ПК-игру") },
+        title = { Text(if (initial == null) "Добавить ПК-игру" else "Настройка игры") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Название игры") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = exePath,
-                    onValueChange = { exePath = it },
-                    label = { Text("Путь или URI к .exe") },
-                    singleLine = true
-                )
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Название игры") }, singleLine = true)
+                OutlinedTextField(value = exePath, onValueChange = { exePath = it }, label = { Text("Путь или URI к .exe") }, singleLine = true)
                 FilledTonalButton(
                     onClick = { filePicker.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Выбрать .exe в проводнике")
-                }
+                ) { Text("Выбрать .exe в проводнике") }
                 if (profiles.isNotEmpty()) {
                     val current = profiles[selectedProfileIndex.coerceIn(0, profiles.lastIndex)]
                     OutlinedButton(
                         onClick = { selectedProfileIndex = (selectedProfileIndex + 1) % profiles.size },
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Пресет: ${current.name}")
-                    }
+                    ) { Text("Пресет: ${current.name}") }
                 }
             }
         },
@@ -652,30 +737,42 @@ private fun AddGameDialog(
             val profileId = profiles.getOrNull(selectedProfileIndex)?.id ?: "snapdragon_max_fps"
             Button(
                 enabled = title.isNotBlank() && exePath.isNotBlank(),
-                onClick = { onAdd(title.trim(), exePath.trim(), profileId) }
-            ) {
-                Text("Добавить")
-            }
+                onClick = {
+                    val entry = initial?.copy(
+                        title = title.trim(),
+                        executablePath = exePath.trim(),
+                        profileId = profileId
+                    ) ?: GameEntry(
+                        title = title.trim(),
+                        executablePath = exePath.trim(),
+                        profileId = profileId
+                    )
+                    onSave(entry)
+                }
+            ) { Text("Сохранить") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 
 @Composable
 private fun ProfileEditorDialog(
     initial: GameProfile,
+    installedPackages: List<RuntimePackage>,
     isNew: Boolean,
     onDismiss: () -> Unit,
     onSave: (GameProfile) -> Unit
 ) {
     val resolutions = listOf("800x600", "960x544", "1280x720", "1600x900")
     val tuOptions = listOf("noconform", "noconform,sysmem", "noconform,gmem")
+    val installedDrivers = listOf<RuntimePackage?>(null) + installedPackages.filter { it.type == PackageType.DRIVER }
+    val installedDxvks = listOf<RuntimePackage?>(null) + installedPackages.filter { it.type == PackageType.DXVK }
 
     var name by remember { mutableStateOf(initial.name) }
     var resolution by remember { mutableStateOf(initial.resolution) }
     var driver by remember { mutableStateOf(initial.driver) }
+    var selectedTurnipId by remember { mutableStateOf(initial.selectedTurnipId) }
+    var selectedDxvkId by remember { mutableStateOf(initial.selectedDxvkId) }
     var box64 by remember { mutableStateOf(initial.box64Preset) }
     var bigBlock by remember { mutableIntStateOf(initial.bigBlock) }
     var fastNan by remember { mutableStateOf(initial.fastNan) }
@@ -683,7 +780,6 @@ private fun ProfileEditorDialog(
     var esync by remember { mutableStateOf(initial.esync) }
     var cpuAffinity by remember { mutableStateOf(initial.cpuAffinity) }
     var tuDebug by remember { mutableStateOf(initial.tuDebug) }
-    var dxvk by remember { mutableStateOf(initial.dxvkVersion) }
     var fps by remember { mutableFloatStateOf(initial.fpsLimit.toFloat()) }
     var showHud by remember { mutableStateOf(initial.showHud) }
 
@@ -700,13 +796,25 @@ private fun ProfileEditorDialog(
                     onClick = { resolution = resolutions[(resolutions.indexOf(resolution) + 1) % resolutions.size] },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Разрешение: $resolution") }
+
+                val currentTurnip = installedDrivers.find { it?.id == selectedTurnipId }
                 OutlinedButton(
                     onClick = {
-                        val v = GraphicsDriver.entries
-                        driver = v[(v.indexOf(driver) + 1) % v.size]
+                        val idx = (installedDrivers.indexOf(currentTurnip) + 1) % installedDrivers.size
+                        selectedTurnipId = installedDrivers[idx]?.id ?: ""
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Драйвер: ${driver.label}") }
+                ) { Text("Turnip: ${currentTurnip?.name?.take(26) ?: "Системный / ${driver.label}"}") }
+
+                val currentDxvk = installedDxvks.find { it?.id == selectedDxvkId }
+                OutlinedButton(
+                    onClick = {
+                        val idx = (installedDxvks.indexOf(currentDxvk) + 1) % installedDxvks.size
+                        selectedDxvkId = installedDxvks[idx]?.id ?: ""
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("DXVK: ${currentDxvk?.name?.take(26) ?: "По умолчанию (${initial.dxvkVersion})"}") }
+
                 OutlinedButton(
                     onClick = {
                         val v = Box64Preset.entries
@@ -730,7 +838,7 @@ private fun ProfileEditorDialog(
                     onClick = { tuDebug = tuOptions[(tuOptions.indexOf(tuDebug).coerceAtLeast(0) + 1) % tuOptions.size] },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("TU_DEBUG: $tuDebug") }
-                OutlinedTextField(value = dxvk, onValueChange = { dxvk = it }, label = { Text("Версия DXVK") }, singleLine = true)
+
                 Text("Лимит FPS: ${fps.roundToInt()}", style = MaterialTheme.typography.labelMedium)
                 Slider(value = fps, onValueChange = { fps = it }, valueRange = 30f..120f, steps = 8)
 
@@ -749,6 +857,8 @@ private fun ProfileEditorDialog(
                             name = name.trim(),
                             resolution = resolution,
                             driver = driver,
+                            selectedTurnipId = selectedTurnipId,
+                            selectedDxvkId = selectedDxvkId,
                             box64Preset = box64,
                             bigBlock = bigBlock,
                             fastNan = fastNan,
@@ -756,7 +866,6 @@ private fun ProfileEditorDialog(
                             esync = esync,
                             cpuAffinity = cpuAffinity,
                             tuDebug = tuDebug,
-                            dxvkVersion = dxvk.trim(),
                             fpsLimit = fps.roundToInt(),
                             showHud = showHud
                         )
@@ -764,9 +873,7 @@ private fun ProfileEditorDialog(
                 }
             ) { Text("Сохранить") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 

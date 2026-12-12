@@ -37,6 +37,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.emumpcg.launcher.data.LauncherStore
 import com.emumpcg.launcher.ui.theme.EmuMpcgTheme
 import com.emumpcg.launcher.ui.theme.NeonCyan
+import com.emumpcg.launcher.ui.theme.NeonGreen
 import com.emumpcg.launcher.ui.theme.NeonPurple
 import com.emumpcg.runtime.EnvBuilder
 import com.emumpcg.runtime.GameEntry
@@ -45,6 +46,7 @@ import com.emumpcg.runtime.OverlayButtonConfig
 import com.emumpcg.runtime.ProcessRunner
 import com.emumpcg.runtime.TouchOverlayLayout
 import com.emumpcg.x11.InputBridge
+import com.emumpcg.x11.NativeCoreBridge
 import com.emumpcg.x11.X11SurfaceView
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -70,15 +72,17 @@ class EmulationActivity : ComponentActivity() {
         val env = EnvBuilder.buildEnvironment(
             game = game,
             profile = profile,
-            winePrefix = store.containerManager.getWinePrefixDir(game.id),
-            tmpDir = store.containerManager.tmpDir
+            containerManager = store.containerManager
         )
+        val gpuInfo = NativeCoreBridge.probeGpu()
+        NativeCoreBridge.pinCurrentThreadToCores(profile.cpuAffinity.coreStart, profile.cpuAffinity.coreEnd)
         val initialLayout = store.loadOverlayLayout(game.id)
 
         setContent {
             EmuMpcgTheme {
                 EmulationScreen(
                     gameTitle = game.title,
+                    gpuInfo = gpuInfo,
                     runner = runner,
                     game = game,
                     profile = profile,
@@ -120,6 +124,7 @@ class EmulationActivity : ComponentActivity() {
 @Composable
 private fun EmulationScreen(
     gameTitle: String,
+    gpuInfo: String,
     runner: ProcessRunner,
     game: GameEntry,
     profile: GameProfile,
@@ -141,7 +146,7 @@ private fun EmulationScreen(
 
     LaunchedEffect(inputBridge) { onBridgeReady(inputBridge) }
     LaunchedEffect(game.id) {
-        runner.launchDiagnostics(game, profile, env).collect { line -> logs.add(line) }
+        runner.launchDiagnostics(game, profile, env, gpuInfo).collect { line -> logs.add(line) }
     }
 
     Box(
@@ -153,12 +158,11 @@ private fun EmulationScreen(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 X11SurfaceView(ctx).apply {
-                    updateStatus(gameTitle, "${profile.resolution} • ${profile.driver.label} • ${profile.fpsLimit} FPS")
+                    updateStatus(gameTitle, "${profile.resolution} • $gpuInfo")
                 }
             }
         )
 
-        // Правая половина экрана — сенсорный тачпад-мышь (когда не в режиме редактора)
         if (showOverlay && !editMode && layout.showTouchpadMouse) {
             Box(
                 modifier = Modifier
@@ -172,14 +176,32 @@ private fun EmulationScreen(
                         }
                     }
                     .pointerInput(Unit) {
-                        detectTapGestures(
-                            onTap = { inputBridge.onMouseClick("LEFT") }
-                        )
+                        detectTapGestures(onTap = { inputBridge.onMouseClick("LEFT") })
                     }
             )
         }
 
-        // Верхняя панель инструментов
+        // Верхняя HUD-плашка GPU / FPS
+        if (profile.showHud && !editMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 10.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xAA070B14))
+                    .border(1.dp, NeonGreen.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "${profile.resolution} • ${profile.fpsLimit} FPS • BigBlock ${profile.bigBlock}",
+                    color = NeonGreen,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // Панель управления справа сверху
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -190,75 +212,80 @@ private fun EmulationScreen(
                 if (editMode) onSaveLayout(layout)
                 editMode = !editMode
             }) {
-                Text(if (editMode) "Сохранить" else "Редактор", fontSize = 12.sp)
+                Text(if (editMode) "Сохранить" else "Редактор", fontSize = 11.sp)
             }
             FilledTonalButton(onClick = { showOverlay = !showOverlay }) {
-                Text(if (showOverlay) "Скрыть" else "Кнопки", fontSize = 12.sp)
+                Text(if (showOverlay) "Скрыть" else "Кнопки", fontSize = 11.sp)
             }
             FilledTonalButton(onClick = { showLogs = !showLogs }) {
-                Text(if (showLogs) "Лог OFF" else "Лог ON", fontSize = 12.sp)
+                Text(if (showLogs) "Лог OFF" else "Лог ON", fontSize = 11.sp)
             }
             Button(
                 onClick = onExit,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
             ) {
-                Text("Выход", fontSize = 12.sp)
+                Text("Выход", fontSize = 11.sp)
             }
         }
 
-        // Панель настроек редактора раскладки
+        // Панель настроек редактора раскладки + быстрые пресеты
         if (editMode) {
-            Row(
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 60.dp)
+                    .padding(top = 56.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xDD0F172A))
+                    .background(Color(0xE60F172A))
                     .border(1.dp, NeonPurple, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("Перетаскивай кнопки пальцем", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("Размер", color = NeonCyan, fontSize = 11.sp)
-                Slider(
-                    value = layout.buttonSizeDp,
-                    onValueChange = { layout = layout.copy(buttonSizeDp = it) },
-                    valueRange = 42f..76f,
-                    modifier = Modifier.width(100.dp)
-                )
-                Text("Прозр.", color = NeonCyan, fontSize = 11.sp)
-                Slider(
-                    value = layout.opacity,
-                    onValueChange = { layout = layout.copy(opacity = it) },
-                    valueRange = 0.25f..0.95f,
-                    modifier = Modifier.width(90.dp)
-                )
-                TextButton(onClick = {
-                    val extras = listOf("F", "Q", "CTRL", "1", "2", "3", "4")
-                    val nextKey = extras.firstOrNull { k -> layout.buttons.none { it.keyCode == k } } ?: "ENTER"
-                    val added = OverlayButtonConfig(
-                        id = "btn_${System.currentTimeMillis()}",
-                        label = nextKey,
-                        keyCode = nextKey,
-                        xFraction = 0.5f,
-                        yFraction = 0.5f
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Размер", color = NeonCyan, fontSize = 11.sp)
+                    Slider(
+                        value = layout.buttonSizeDp,
+                        onValueChange = { layout = layout.copy(buttonSizeDp = it) },
+                        valueRange = 42f..74f,
+                        modifier = Modifier.width(95.dp)
                     )
-                    layout = layout.copy(buttons = layout.buttons + added)
-                }) {
-                    Text("+ Кнопка", color = NeonPurple, fontWeight = FontWeight.Bold)
+                    Text("Прозр.", color = NeonCyan, fontSize = 11.sp)
+                    Slider(
+                        value = layout.opacity,
+                        onValueChange = { layout = layout.copy(opacity = it) },
+                        valueRange = 0.25f..0.95f,
+                        modifier = Modifier.width(85.dp)
+                    )
+                    TextButton(onClick = {
+                        val extras = listOf("F", "Q", "G", "1", "2", "3", "4", "ENTER")
+                        val nextKey = extras.firstOrNull { k -> layout.buttons.none { it.keyCode == k } } ?: "ENTER"
+                        val added = OverlayButtonConfig("btn_${System.currentTimeMillis()}", nextKey, nextKey, 0.5f, 0.5f)
+                        layout = layout.copy(buttons = layout.buttons + added)
+                    }) { Text("+ Кнопка", color = NeonPurple, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { layout = layout.copy(buttons = TouchOverlayLayout.shooterPreset()) }) {
+                        Text("Пресет: Шутер", color = Color.White, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = { layout = layout.copy(buttons = TouchOverlayLayout.rpgPreset()) }) {
+                        Text("Пресет: RPG", color = Color.White, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = { layout = layout.copy(buttons = TouchOverlayLayout.minimalPreset()) }) {
+                        Text("Минимум", color = Color.White, fontSize = 11.sp)
+                    }
                 }
             }
         }
 
-        // Окно живого лога
         if (showLogs && !editMode) {
             LazyColumn(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(10.dp)
-                    .widthIn(max = 420.dp)
-                    .heightIn(max = 180.dp)
+                    .widthIn(max = 390.dp)
+                    .heightIn(max = 165.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xAA070B14))
                     .padding(8.dp)
@@ -274,18 +301,16 @@ private fun EmulationScreen(
             }
         }
 
-        // Виртуальный аналоговый стик слева внизу
         if (showOverlay && layout.showJoystick) {
             VirtualJoystick(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 26.dp, bottom = 22.dp),
+                    .padding(start = 24.dp, bottom = 20.dp),
                 opacity = layout.opacity,
                 onMove = { x, y -> inputBridge.onJoystickVector(x, y) }
             )
         }
 
-        // Перетаскиваемые сенсорные кнопки
         if (showOverlay) {
             val btnSizePx = with(density) { layout.buttonSizeDp.dp.toPx() }
             layout.buttons.forEach { btn ->
@@ -299,14 +324,8 @@ private fun EmulationScreen(
                             .offset { IntOffset(xPx, yPx) }
                             .size(layout.buttonSizeDp.dp)
                             .clip(CircleShape)
-                            .background(
-                                (if (editMode) NeonPurple else NeonCyan).copy(alpha = layout.opacity * 0.45f)
-                            )
-                            .border(
-                                width = 1.5.dp,
-                                color = (if (editMode) NeonPurple else NeonCyan).copy(alpha = layout.opacity),
-                                shape = CircleShape
-                            )
+                            .background((if (editMode) NeonPurple else NeonCyan).copy(alpha = layout.opacity * 0.42f))
+                            .border(1.5.dp, (if (editMode) NeonPurple else NeonCyan).copy(alpha = layout.opacity), CircleShape)
                             .pointerInput(editMode, screenSize, layout.buttonSizeDp) {
                                 if (editMode) {
                                     detectDragGestures { change, dragAmount ->
@@ -338,7 +357,7 @@ private fun EmulationScreen(
                         Text(
                             text = btn.label,
                             color = Color.White.copy(alpha = (layout.opacity + 0.25f).coerceAtMost(1f)),
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -354,8 +373,8 @@ private fun VirtualJoystick(
     opacity: Float,
     onMove: (Float, Float) -> Unit
 ) {
-    val baseRadiusDp = 64.dp
-    val knobRadiusDp = 24.dp
+    val baseRadiusDp = 62.dp
+    val knobRadiusDp = 23.dp
     val maxDistPx = with(LocalDensity.current) { (baseRadiusDp - knobRadiusDp).toPx() }
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -364,23 +383,15 @@ private fun VirtualJoystick(
             .size(baseRadiusDp * 2)
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragEnd = {
-                        knobOffset = Offset.Zero
-                        onMove(0f, 0f)
-                    },
-                    onDragCancel = {
-                        knobOffset = Offset.Zero
-                        onMove(0f, 0f)
-                    },
+                    onDragEnd = { knobOffset = Offset.Zero; onMove(0f, 0f) },
+                    onDragCancel = { knobOffset = Offset.Zero; onMove(0f, 0f) },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val next = knobOffset + dragAmount
                         val dist = hypot(next.x, next.y)
                         knobOffset = if (dist > maxDistPx && dist > 0f) {
                             Offset(next.x / dist * maxDistPx, next.y / dist * maxDistPx)
-                        } else {
-                            next
-                        }
+                        } else next
                         onMove(knobOffset.x / maxDistPx, knobOffset.y / maxDistPx)
                     }
                 )
@@ -388,22 +399,14 @@ private fun VirtualJoystick(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(
-                color = NeonCyan.copy(alpha = opacity * 0.22f),
-                radius = size.minDimension / 2f,
-                center = center
-            )
+            drawCircle(color = NeonCyan.copy(alpha = opacity * 0.22f), radius = size.minDimension / 2f, center = center)
             drawCircle(
                 color = NeonCyan.copy(alpha = opacity * 0.7f),
                 radius = size.minDimension / 2f,
                 center = center,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f)
             )
-            drawCircle(
-                color = NeonCyan.copy(alpha = opacity * 0.85f),
-                radius = knobRadiusDp.toPx(),
-                center = center + knobOffset
-            )
+            drawCircle(color = NeonCyan.copy(alpha = opacity * 0.85f), radius = knobRadiusDp.toPx(), center = center + knobOffset)
         }
     }
 }

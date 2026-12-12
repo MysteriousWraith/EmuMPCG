@@ -4,22 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Deep cyber dark background -->
     <path
         android:fillColor="#070B14"
         android:pathData="M0,0h108v108h-108z" />
-    <!-- Neon purple outer hex shield -->
     <path
         android:fillColor="#161E35"
         android:strokeColor="#A855F7"
-        android:strokeWidth="3"
-        android:pathData="M54,12 L88,31 L88,77 L54,96 L20,77 L20,31 Z" />
-    <!-- Cyan gaming bolt / stylized E-core -->
+        android:strokeWidth="3.2"
+        android:pathData="M54,10 L90,30 L90,78 L54,98 L18,78 L18,30 Z" />
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M34,34 L76,34 L70,44 L44,44 L44,50 L68,50 L63,59 L44,59 L44,65 L74,65 L74,75 L34,75 Z" />
-    <!-- Accent highlight dot -->
+        android:pathData="M33,33 L77,33 L71,43 L44,43 L44,49 L68,49 L63,59 L44,59 L44,65 L75,65 L75,75 L33,75 Z" />
     <path
         android:fillColor="#22D3EE"
-        android:pathData="M74,47 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+        android:pathData="M75,46 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
 </vector>
