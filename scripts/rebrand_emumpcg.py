@@ -27,15 +27,15 @@ patch_maven_mirror(SETTINGS_GRADLE)
 patch_maven_mirror(ROOT_GRADLE)
 
 # ---------------------------------------------------------------------------
-# 1. Patch app/build.gradle (applicationId, versionCode 25, signing, flavor)
+# 1. Patch app/build.gradle (applicationId, versionCode 26, signing, flavor)
 # ---------------------------------------------------------------------------
 assert os.path.exists(APP_GRADLE), f"Missing {APP_GRADLE}"
 gradle = open(APP_GRADLE, encoding="utf-8").read()
 
 gradle = re.sub(r'applicationId\s*=?\s*["\'][^"\']+["\']', 'applicationId "com.emumpcg.launcher"', gradle)
 gradle = re.sub(r'applicationIdSuffix\s*=?\s*["\'][^"\']+["\']', '// applicationIdSuffix removed for EmuMPCG', gradle)
-gradle = re.sub(r'versionCode\s*=?\s*\d+', 'versionCode 25', gradle, count=1)
-gradle = re.sub(r'versionName\s*=?\s*["\'][^"\']+["\']', 'versionName "2.5.0-EmuMPCG-Bionic"', gradle, count=1)
+gradle = re.sub(r'versionCode\s*=?\s*\d+', 'versionCode 26', gradle, count=1)
+gradle = re.sub(r'versionName\s*=?\s*["\'][^"\']+["\']', 'versionName "2.6.0-EmuMPCG-Bionic"', gradle, count=1)
 
 gradle = gradle.replace("Untitled.jks", "release-signing.jks")
 gradle = re.sub(r'signingConfig\s*=?\s*signingConfigs\.\w+', '// replaced by EmuMPCG signingConfig', gradle)
@@ -81,7 +81,7 @@ if "buildTypes" in gradle:
         )
 
 open(APP_GRADLE, "w", encoding="utf-8").write(gradle)
-print("Patched app/build.gradle -> v2.5.0-EmuMPCG-Bionic (versionCode 25)")
+print("Patched app/build.gradle -> v2.6.0-EmuMPCG-Bionic (versionCode 26)")
 
 gradle_task = "assembleRelease"
 pf_match = re.search(r'productFlavors\s*\{([\s\S]*?)\n\s*\}', gradle)
@@ -113,16 +113,16 @@ if os.path.exists(hub_src):
     hub_dst_dir = os.path.join(JAVA_DIR, "com", "emumpcg", "tools")
     os.makedirs(hub_dst_dir, exist_ok=True)
     shutil.copyfile(hub_src, os.path.join(hub_dst_dir, "EmuMpcgHubActivity.java"))
-    print("Injected com.emumpcg.tools.EmuMpcgHubActivity v2.5 into engine sources")
+    print("Injected com.emumpcg.tools.EmuMpcgHubActivity v2.6 into engine sources")
 
 # ---------------------------------------------------------------------------
-# 3. Bundle EmuMPCG v2.5 POCO F6 Thermal/Performance Presets, Game DB, Rules & Hub
+# 3. Bundle EmuMPCG v2.6 POCO F6 Presets, 20-Game DB, Crash Rules & Driver Hub
 # ---------------------------------------------------------------------------
 os.makedirs(ASSETS_DIR, exist_ok=True)
 
 pocof6_presets = {
     "device": "POCO F6 (Snapdragon 8s Gen 3 / Adreno 735 / 120Hz)",
-    "version": "2.5.0",
+    "version": "2.6.0",
     "presets": [
         {
             "id": "pocof6_quiet_framegen",
@@ -184,7 +184,7 @@ pocof6_presets = {
         {
             "id": "pocof6_heavy_dx12",
             "name": "Тяжёлые DX12 + NeuralScale (40 → 80 FPS)",
-            "description": "960x544 + апскейлинг NeuralScale и VKD3D-Proton для Cyberpunk 2077, RE4 Remake, Elden Ring.",
+            "description": "960x544 + апскейлинг NeuralScale и VKD3D-Proton для Cyberpunk 2077, God of War, RE4 Remake, Elden Ring.",
             "screenSize": "960x544",
             "graphicsDriver": "Turnip (Adreno 735)",
             "dxWrapper": "VKD3D-Proton",
@@ -202,7 +202,7 @@ pocof6_presets = {
         {
             "id": "pocof6_classic_dx9",
             "name": "Классика DX9 (Максимальная совместимость)",
-            "description": "Для игр 2000–2015 годов (Skyrim LE, NFS, Gothic, S.T.A.L.K.E.R.).",
+            "description": "Для игр 2000–2015 годов (Skyrim LE, NFS, Gothic, Mafia II, S.T.A.L.K.E.R.).",
             "screenSize": "1280x720",
             "graphicsDriver": "Turnip",
             "dxWrapper": "DXVK 1.10 / 2.x",
@@ -222,10 +222,13 @@ open(os.path.join(ASSETS_DIR, "emumpcg_presets_pocof6.json"), "w", encoding="utf
 )
 
 game_configs = {
-    "version": "2.5.0",
+    "version": "2.6.0",
     "games": [
         {"title": "GTA V", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "ARM64EC + FEXCore", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "TU_DEBUG=noconform,sysmem, тени Standard, население 50%"},
+        {"title": "GTA IV Complete Edition", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX9)", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "Создать commandline.txt: -nomemrestrict -norestrictions"},
         {"title": "The Witcher 3", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Запускать DX11-exe (bin/x64/witcher3.exe), HairWorks Off"},
+        {"title": "God of War (2018)", "resolution": "960x544 + NeuralScale", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (35→70 FPS)", "notes": "FSR 2.0 Performance, текстуры Original, 8GB VRAM Fix-Pack"},
+        {"title": "Marvel's Spider-Man Remastered", "resolution": "854x480 + NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (30→60 FPS)", "notes": "Текстуры Low/Med, толпа Very Low, кулер желателен"},
         {"title": "Skyrim Special Edition", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (60→120 FPS)", "notes": "Если нет голосов — применить XAudio Fix-Pack"},
         {"title": "Fallout 4", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "Выключить Weapon Debris, включить NTsync"},
         {"title": "Resident Evil 2 / 4 Remake", "resolution": "960x544 + NeuralScale", "driver": "Turnip", "wrapper": "VKD3D-Proton", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Текстуры 2–3 ГБ, DX12, ядра 4-7"},
@@ -233,9 +236,14 @@ game_configs = {
         {"title": "Metro Exodus", "resolution": "960x544", "driver": "Turnip", "wrapper": "DXVK (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Выбрать DirectX 11 в настройках игры"},
         {"title": "Dark Souls III / Elden Ring", "resolution": "960x544", "driver": "Turnip", "wrapper": "DXVK / VKD3D", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (35→70 FPS)", "notes": "Запускать оффлайн без EasyAntiCheat"},
         {"title": "Red Dead Redemption 2", "resolution": "854x480 + NeuralScale", "driver": "Turnip", "wrapper": "Vulkan Native", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (30→60 FPS)", "notes": "API Vulkan, текстуры Medium, 8GB VRAM Fix-Pack"},
-        {"title": "Hollow Knight / Silksong", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK", "translator": "Box64 Intermediate", "frameGen": "Off (120 FPS нативно)", "notes": "Идёт в 120 FPS без нагрева"},
+        {"title": "Need for Speed: Most Wanted (2005)", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK (DX9)", "translator": "Box64 Performance", "frameGen": "Off (120 FPS нативно)", "notes": "Поставить Widescreen Fix, тени Medium"},
+        {"title": "Mafia II Classic", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (60→120 FPS)", "notes": "APEX PhysX выключить для 60+ FPS"},
+        {"title": "Dishonored", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "Box64 Performance", "frameGen": "Off (90–120 FPS)", "notes": "Идеальная оптимизация на Unreal Engine 3"},
+        {"title": "Subnautica", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+ (DX11)", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "Качество воды Medium, тени Low"},
         {"title": "S.T.A.L.K.E.R. Anomaly / Gamma", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK (DX11)", "translator": "Box64 Performance", "frameGen": "Win-FG 2x (45→90 FPS)", "notes": "DX11 AVX, тени на средние"},
-        {"title": "Far Cry 5", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Качество воды и теней Low/Normal"}
+        {"title": "Far Cry 5", "resolution": "1280x720", "driver": "Turnip", "wrapper": "DXVK 2.4+", "translator": "FEXCore Fastest TSO", "frameGen": "Win-FG 2x (40→80 FPS)", "notes": "Качество воды и теней Low/Normal"},
+        {"title": "Hollow Knight / Silksong", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK", "translator": "Box64 Intermediate", "frameGen": "Off (120 FPS нативно)", "notes": "Идёт в 120 FPS без нагрева"},
+        {"title": "Terraria / Stardew Valley", "resolution": "1600x720", "driver": "Turnip", "wrapper": "DXVK / WineD3D", "translator": "Box64 Intermediate", "frameGen": "Off (120 FPS нативно)", "notes": "Нужен Wine Mono из вкладки «Драйверы»"}
     ]
 }
 open(os.path.join(ASSETS_DIR, "emumpcg_game_configs.json"), "w", encoding="utf-8").write(
@@ -243,7 +251,7 @@ open(os.path.join(ASSETS_DIR, "emumpcg_game_configs.json"), "w", encoding="utf-8
 )
 
 crash_rules = {
-    "version": "2.5.0",
+    "version": "2.6.0",
     "rules": [
         {"pattern": "vcruntime140|msvcp140|api-ms-win-crt", "cause": "Не установлен Visual C++ Redistributable", "fix": "Скачай VC++ 2015–2022 во вкладке «Драйверы» и запусти в контейнере"},
         {"pattern": "d3dx9_|d3dx10_|d3dx11_|d3dcompiler", "cause": "Не хватает библиотек DirectX", "fix": "Включи DXVK 2.4+ и примени D3D Fix-Pack"},
@@ -258,7 +266,7 @@ open(os.path.join(ASSETS_DIR, "emumpcg_crash_rules.json"), "w", encoding="utf-8"
 )
 
 driver_hub = {
-    "hub": "EmuMPCG Driver & WCP Hub v2.5",
+    "hub": "EmuMPCG Driver & WCP Hub v2.6",
     "sources": [
         {"name": "Kimchi AdrenoTools (Turnip)", "type": "adrenotools", "repo": "K11MCH1/AdrenoToolsDrivers"},
         {"name": "Mr. Purple Turnip (Adreno 735)", "type": "adrenotools", "repo": "MrPurple666/purple-turnip"},
@@ -277,7 +285,7 @@ open(os.path.join(ASSETS_DIR, "emumpcg_driver_hub.json"), "w", encoding="utf-8")
 # 4. Russian Localization + OLED Cyber-Neon Theme + Adreno 735 Core Env Boost
 # ---------------------------------------------------------------------------
 RU_EXACT_TEXT = {
-    "Sign in / My account": "EmuMPCG v2.5 • Аккаунт",
+    "Sign in / My account": "EmuMPCG v2.6 • Аккаунт",
     "Optional — to manage your shared": "POCO F6 • Adreno 735 • Общие профили",
     "LIBRARY": "БИБЛИОТЕКА", "SYSTEM": "СИСТЕМА", "STORES": "МАГАЗИНЫ",
     "Games": "Игры", "Containers": "Контейнеры", "Shortcuts": "Ярлыки",
@@ -330,10 +338,16 @@ RU_EXACT_TEXT = {
     "Keyboard": "Клавиатура", "Toggle Fullscreen": "Полный экран",
     "Task Manager": "Диспетчер задач", "Magnifier": "Лупа", "Logs": "Логи",
     "Exit": "Выход", "Pause": "Пауза", "Resume": "Продолжить",
+    "Profiles": "Профили", "Import Profile": "Импорт профиля",
+    "Export Profile": "Экспорт профиля", "Controls Editor": "Редактор управления",
+    "Touchscreen": "Сенсорный экран", "External Controllers": "Внешние геймпады",
+    "Mouse Warp": "Режим мыши", "Cursor Lock": "Захват курсора",
+    "Sync": "Синхронизация", "Startup Selection": "Запуск служб",
+    "Video Memory Size": "Объём видеопамяти", "Offscreen Rendering Mode": "Внеэкранный рендер",
 }
 
 COMPOSE_UI_TRANSLATIONS = {
-    "Sign in / My account": "EmuMPCG v2.5 • Аккаунт",
+    "Sign in / My account": "EmuMPCG v2.6 • Аккаунт",
     "Optional — to manage your shared": "POCO F6 • Adreno 735 • Общие профили",
     "LIBRARY": "БИБЛИОТЕКА", "SYSTEM": "СИСТЕМА", "STORES": "МАГАЗИНЫ",
     "Games": "Игры", "Containers": "Контейнеры",
@@ -355,6 +369,10 @@ COMPOSE_UI_TRANSLATIONS = {
     "Controls": "Управление", "Shader Cache": "Кэш шейдеров", "Shortcuts": "Ярлыки",
     "Performance": "Производительность", "Compatibility": "Совместимость",
     "Audio": "Звук", "Display": "Экран", "Upscaling": "Апскейлинг",
+    "Profiles": "Профили", "Import Profile": "Импорт профиля",
+    "Export Profile": "Экспорт профиля", "Controls Editor": "Редактор управления",
+    "Video Memory Size": "Объём видеопамяти", "Mouse Warp": "Режим мыши",
+    "External Controllers": "Внешние геймпады",
 }
 
 os.makedirs(os.path.join(RES_DIR, "values"), exist_ok=True)
@@ -409,7 +427,6 @@ for root, _, files in os.walk(JAVA_DIR):
         if "update.json" in new_src and "The412Banner/Bannerlator" in new_src:
             new_src = new_src.replace("The412Banner/Bannerlator", "MysteriousWraith/EmuMPCG")
 
-        # Adreno 735 Core Performance Boost: disable heavy DXVK_HUD default & add sysmem/dmaheap/fast_yield
         if fn in ("Container.java", "Container.kt", "GuestProgramLauncherComponent.java"):
             if "DXVK_HUD=devinfo,fps,frametimes,gpuload,version,api" in new_src:
                 new_src = new_src.replace(
@@ -460,19 +477,19 @@ try:
         inner = (17, 24, 39, 255)
         pad = int(s * 0.04)
         if round_mask:
-            draw.ellipse([pad, pad, s - pad, s - pad], fill=bg, outline=border, width=max(4, s // 26))
+            draw.ellipse([pad, pad, s - pad, s - pad], fill=bg, outline=border, width=max(4, s // 24))
         else:
-            draw.rounded_rectangle([pad, pad, s - pad, s - pad], radius=int(s * 0.22), fill=bg, outline=border, width=max(4, s // 26))
-        cp = int(s * 0.17)
-        draw.rounded_rectangle([cp, cp, s - cp, s - cp], radius=int(s * 0.12), fill=inner, outline=purple, width=max(3, s // 38))
-        bar_w = int(s * 0.088)
-        left, right, top = int(s * 0.30), int(s * 0.70), int(s * 0.30)
-        mid, bot = int(s * 0.50) - bar_w // 2, int(s * 0.70) - bar_w
-        draw.rounded_rectangle([left, top, left + bar_w, int(s * 0.70)], radius=bar_w // 3, fill=border)
+            draw.rounded_rectangle([pad, pad, s - pad, s - pad], radius=int(s * 0.22), fill=bg, outline=border, width=max(4, s // 24))
+        cp = int(s * 0.16)
+        draw.rounded_rectangle([cp, cp, s - cp, s - cp], radius=int(s * 0.13), fill=inner, outline=purple, width=max(3, s // 34))
+        bar_w = int(s * 0.09)
+        left, right, top = int(s * 0.29), int(s * 0.71), int(s * 0.29)
+        mid, bot = int(s * 0.50) - bar_w // 2, int(s * 0.71) - bar_w
+        draw.rounded_rectangle([left, top, left + bar_w, int(s * 0.71)], radius=bar_w // 3, fill=border)
         draw.rounded_rectangle([left, top, right, top + bar_w], radius=bar_w // 3, fill=border)
-        draw.rounded_rectangle([left, mid, int(s * 0.63), mid + bar_w], radius=bar_w // 3, fill=purple)
+        draw.rounded_rectangle([left, mid, int(s * 0.64), mid + bar_w], radius=bar_w // 3, fill=purple)
         draw.rounded_rectangle([left, bot, right, bot + bar_w], radius=bar_w // 3, fill=border)
-        dot_r = int(s * 0.048)
+        dot_r = int(s * 0.05)
         dx, dy = int(s * 0.68), int(s * 0.50)
         draw.ellipse([dx - dot_r, dy - dot_r, dx + dot_r, dy + dot_r], fill=(0, 229, 255, 255))
         return img.resize((size, size), Image.Resampling.LANCZOS)
@@ -608,4 +625,4 @@ if os.path.exists(manifest_path):
 
     open(manifest_path, "w", encoding="utf-8").write(m)
 
-print("EmuMPCG v2.5 Bionic customization complete!")
+print("EmuMPCG v2.6 Bionic customization complete!")

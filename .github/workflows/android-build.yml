@@ -1,4 +1,4 @@
-name: Build EmuMPCG v2.5 Bionic (Console UI + Adreno 735 Boost + Fix-Packs + Covers + Wizard)
+name: Build EmuMPCG v2.6 Bionic (Touch Controls .icp + 20-Game DB + Thermal Bench + Save Scanner)
 
 on:
   push:
@@ -59,7 +59,7 @@ jobs:
             echo "WARNING: KEYSTORE_BASE64 secret not set"
           fi
 
-      - name: Apply EmuMPCG v2.5 upgrades (OLED Cyber-Neon UI, Adreno 735 Core Env Boost, Console Hub, 100% RU)
+      - name: Apply EmuMPCG v2.6 upgrades (Touch Controls .icp, 20-Game DB, Thermal Bench, Save Backup, 100% RU)
         run: |
           python3 scripts/rebrand_emumpcg.py
 
@@ -87,7 +87,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmuMPCG v2.5 Bionic Release APK
+      - name: Build EmuMPCG v2.6 Bionic Release APK
         working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -108,18 +108,18 @@ jobs:
           fi
           echo "Built APK: $APK_FILE"
           ls -lh "$APK_FILE"
-          cp "$APK_FILE" dist/EmuMPCG-v2.5-Bionic.apk
-          SHA256=$(sha256sum dist/EmuMPCG-v2.5-Bionic.apk | awk '{print $1}')
-          SIZE=$(stat -c%s dist/EmuMPCG-v2.5-Bionic.apk)
+          cp "$APK_FILE" dist/EmuMPCG-v2.6-Bionic.apk
+          SHA256=$(sha256sum dist/EmuMPCG-v2.6-Bionic.apk | awk '{print $1}')
+          SIZE=$(stat -c%s dist/EmuMPCG-v2.6-Bionic.apk)
           cat << EOF > dist/update.json
           {
-            "versionCode": 25,
-            "versionName": "2.5.0-EmuMPCG-Bionic",
-            "tag": "v2.5-bionic",
-            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.5-bionic/EmuMPCG-v2.5-Bionic.apk",
+            "versionCode": 26,
+            "versionName": "2.6.0-EmuMPCG-Bionic",
+            "tag": "v2.6-bionic",
+            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.6-bionic/EmuMPCG-v2.6-Bionic.apk",
             "sha256": "${SHA256}",
             "sizeBytes": ${SIZE},
-            "notes": "EmuMPCG v2.5 Bionic: Новый консольный OLED Cyber-Neon дизайн, нижняя навигация, буст ядра под Adreno 735 (sysmem/dmaheap/fast_yield/DXVK_HUD=none), 3 термо-профиля POCO F6, авто-деплой dxvk.conf в папку игры, авто-обложки игр, Fix-Pack (.reg) и мастер первого запуска."
+            "notes": "EmuMPCG v2.6 Bionic: Генератор профилей сенсорного управления (.icp: Шутер/RPG/RTS/Геймпад), расширенная база 20 ПК-игр под POCO F6, 1-клик генератор launch_emumpcg.bat, встроенный термо-бенчмарк CPU/RAM, быстрый бэкап сейвов и расширенный русский перевод."
           }
           EOF
           cat dist/update.json
@@ -128,17 +128,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.5-bionic --yes || true
-          git tag -f v2.5-bionic
-          git push -f origin v2.5-bionic
-          gh release create v2.5-bionic dist/EmuMPCG-v2.5-Bionic.apk dist/update.json \
+          gh release delete v2.6-bionic --yes || true
+          git tag -f v2.6-bionic
+          git push -f origin v2.6-bionic
+          gh release create v2.6-bionic dist/EmuMPCG-v2.6-Bionic.apk dist/update.json \
             --latest \
-            --title "EmuMPCG v2.5 Bionic (Консольный UI + Буст Adreno 735 + Fix-Pack + Обложки)" \
-            --notes "Прямая загрузка APK без ZIP! Новое в v2.5: консольный OLED Cyber-Neon дизайн с нижней панелью и термо-индикатором, зашитые в ядро флаги Adreno 735 (TU_DEBUG=noconform,sysmem, WRAPPER_DMAHEAP_CACHE=1, WINE_FAST_YIELD=1, DXVK_HUD=none), 3 термо-профиля POCO F6 (Тихий 45->90 / Баланс 60 / Турбо 120), деплой dxvk.conf прямо в папку игры, авто-подгрузка обложек игр, библиотека Fix-Pack (.reg) и мастер первого запуска."
+            --title "EmuMPCG v2.6 Bionic (Профили управления .icp + 20 игр + Термо-тест + Сейвы)" \
+            --notes "Прямая загрузка APK без ZIP! Новое в v2.6: генератор профилей сенсорного управления (.icp) для Шутеров, RPG, RTS и Геймпада; расширенная база конфигов на 20 игр под POCO F6; генератор launch_emumpcg.bat в папку игры; встроенный 10-сек термо-бенчмарк CPU с рекомендацией профиля; быстрый бэкап только сейвов; и ещё больше русского языка в интерфейсе."
 
-      - name: Upload EmuMPCG v2.5 Bionic APK Artifact (backup)
+      - name: Upload EmuMPCG v2.6 Bionic APK Artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v2.5-Bionic-APK
-          path: dist/EmuMPCG-v2.5-Bionic.apk
+          name: EmuMPCG-v2.6-Bionic-APK
+          path: dist/EmuMPCG-v2.6-Bionic.apk
           retention-days: 30

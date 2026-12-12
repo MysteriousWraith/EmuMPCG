@@ -48,6 +48,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -55,7 +56,7 @@ import java.util.zip.ZipOutputStream;
 
 public class EmuMpcgHubActivity extends Activity {
 
-    // Console OLED Cyber-Neon Palette v2.5
+    // Console OLED Cyber-Neon Palette v2.6
     private static final int BG_OLED = Color.parseColor("#070B14");
     private static final int BG_CARD = Color.parseColor("#111827");
     private static final int BG_ELEVATED = Color.parseColor("#1A2336");
@@ -66,7 +67,7 @@ public class EmuMpcgHubActivity extends Activity {
     private static final int GREEN_OK = Color.parseColor("#10B981");
     private static final int AMBER_WARN = Color.parseColor("#F59E0B");
     private static final int RED_HOT = Color.parseColor("#EF4444");
-    private static final int CURRENT_VERSION_CODE = 25;
+    private static final int CURRENT_VERSION_CODE = 26;
 
     private LinearLayout contentContainer;
     private LinearLayout bottomNavBar;
@@ -93,14 +94,14 @@ public class EmuMpcgHubActivity extends Activity {
         brandCol.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(this);
-        title.setText("EmuMPCG v2.5");
+        title.setText("EmuMPCG v2.6");
         title.setTextColor(NEON_CYAN);
         title.setTextSize(21);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         brandCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Консольный Хаб • Adreno 735 Boost");
+        subtitle.setText("Консольный Хаб • POCO F6 Pro Edition");
         subtitle.setTextColor(TEXT_MUTED);
         subtitle.setTextSize(11);
         brandCol.addView(subtitle);
@@ -147,14 +148,14 @@ public class EmuMpcgHubActivity extends Activity {
         blp.topMargin = dp(6);
         bottomNavBar.setLayoutParams(blp);
 
-        String[] tabs = {"Профили", "Игры", "Драйверы", "Моды", "Система"};
+        String[] tabs = {"Профили", "Игры", "Драйверы", "Моды/Упр.", "Система"};
         for (int i = 0; i < tabs.length; i++) {
             final int idx = i;
             Button btn = makeButton(tabs[i], i == 0 ? NEON_CYAN : BG_CARD, i == 0 ? BG_OLED : TEXT_MUTED);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
             lp.setMargins(dp(2), 0, dp(2), 0);
             btn.setLayoutParams(lp);
-            btn.setTextSize(10);
+            btn.setTextSize(9.5f);
             btn.setPadding(dp(2), 0, dp(2), 0);
             btn.setOnClickListener(v -> switchTab(idx));
             bottomNavBar.addView(btn);
@@ -214,7 +215,7 @@ public class EmuMpcgHubActivity extends Activity {
             case 0: renderPresetsTab(); break;
             case 1: renderGamesTab(""); break;
             case 2: renderDriversAndFixPacksTab(); break;
-            case 3: renderModsAndCacheTab(); break;
+            case 3: renderModsControlsCacheTab(); break;
             default: renderSystemTab(); break;
         }
     }
@@ -223,7 +224,6 @@ public class EmuMpcgHubActivity extends Activity {
     // TAB 0: First-Run Wizard + 3 POCO F6 Thermal Profiles + Presets
     // -----------------------------------------------------------------------
     private void renderPresetsTab() {
-        // 3-Step First-Run Wizard
         LinearLayout wizCard = makeCard(NEON_PURPLE);
         wizCard.addView(makeTitle("Мастер первого запуска (3 шага)", NEON_CYAN));
         wizCard.addView(makeMuted("Быстрая настройка POCO F6 под максимальный FPS без копания в десятках меню."));
@@ -247,10 +247,9 @@ public class EmuMpcgHubActivity extends Activity {
         wizCard.addView(wizRow);
         contentContainer.addView(wizCard);
 
-        // 3 POCO F6 Thermal & Performance Profiles + dxvk.conf Generator
         LinearLayout thermCard = makeCard(GREEN_OK);
         thermCard.addView(makeTitle("Термо-профили POCO F6 (Adreno 735)", GREEN_OK));
-        thermCard.addView(makeMuted("Выбирает режим нагрева, создаёт dxvk.conf в /EmuMPCG/Configs/ и копирует боевые переменные (sysmem + dmaheap + fast_yield + DXVK_HUD=none)."));
+        thermCard.addView(makeMuted("Выбирает режим нагрева, создаёт dxvk.conf в /EmuMPCG/Configs/ и копирует боевые переменные."));
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -279,7 +278,6 @@ public class EmuMpcgHubActivity extends Activity {
         thermCard.addView(row);
         contentContainer.addView(thermCard);
 
-        // Detailed Presets from JSON
         try {
             JSONObject obj = new JSONObject(readAsset("emumpcg_presets_pocof6.json"));
             JSONArray arr = obj.getJSONArray("presets");
@@ -321,7 +319,7 @@ public class EmuMpcgHubActivity extends Activity {
         try {
             if (!dir.exists()) dir.mkdirs();
             File out = new File(dir, fileName);
-            String conf = "# EmuMPCG v2.5 POCO F6 (Snapdragon 8s Gen 3 / Adreno 735)\n"
+            String conf = "# EmuMPCG v2.6 POCO F6 (Snapdragon 8s Gen 3 / Adreno 735)\n"
                     + "dxvk.enableAsync = True\n"
                     + "dxvk.numCompilerThreads = 4\n"
                     + (maxFps < 120 ? "dxvk.maxFrameRate = " + maxFps + "\n" : "dxvk.maxFrameRate = 0\n")
@@ -337,15 +335,32 @@ public class EmuMpcgHubActivity extends Activity {
         }
     }
 
+    private void writeLaunchBat(File gameDir, String exeName) {
+        try {
+            File out = new File(gameDir, "launch_emumpcg.bat");
+            String bat = "@echo off\r\n"
+                    + "rem EmuMPCG v2.6 Fast Launcher\r\n"
+                    + "set DXVK_ASYNC=1\r\n"
+                    + "set DXVK_HUD=none\r\n"
+                    + "start \"\" \"" + exeName + "\" -dx11 -novid\r\n";
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                fos.write(bat.getBytes(StandardCharsets.UTF_8));
+            }
+            Toast.makeText(this, "✓ Батник создан: " + out.getAbsolutePath(), Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Ошибка .bat: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     // -----------------------------------------------------------------------
-    // TAB 1: Auto .exe Scanner + Auto-Deploy dxvk.conf + Auto Steam Covers + 12-Game DB
+    // TAB 1: Auto .exe Scanner + dxvk.conf + .bat + Steam Covers + 20-Game DB
     // -----------------------------------------------------------------------
     private void renderGamesTab(String query) {
         contentContainer.removeAllViews();
 
         LinearLayout scanCard = makeCard(GREEN_OK);
-        scanCard.addView(makeTitle("Автосканер игр (.exe) + Обложки + dxvk.conf", GREEN_OK));
-        scanCard.addView(makeMuted("Ищет .exe в Games, Download и EmuMPCG. Для каждой игры можно скачать обложку Steam и записать dxvk.conf прямо в её папку."));
+        scanCard.addView(makeTitle("Автосканер игр (.exe) + Обложки + .bat", GREEN_OK));
+        scanCard.addView(makeMuted("Ищет .exe в Games, Download и EmuMPCG. В 1 клик: копирует путь, пишет dxvk.conf, создаёт launch_emumpcg.bat и качает обложку Steam."));
         LinearLayout scanResults = new LinearLayout(this);
         scanResults.setOrientation(LinearLayout.VERTICAL);
         Button scanBtn = makeButton("Сканировать телефон на игры (.exe)", NEON_CYAN, BG_OLED);
@@ -359,7 +374,7 @@ public class EmuMpcgHubActivity extends Activity {
         contentContainer.addView(scanCard);
 
         EditText search = new EditText(this);
-        search.setHint("Поиск в базе конфигов (GTA, Witcher, Skyrim, RE, Elden...)");
+        search.setHint("Поиск в базе 20 игр (GTA, God of War, Spider-Man, NFS, Mafia...)");
         search.setHintTextColor(TEXT_MUTED);
         search.setTextColor(TEXT_PRIMARY);
         search.setBackground(makeRounded(BG_CARD, NEON_CYAN, 1, 10));
@@ -445,7 +460,6 @@ public class EmuMpcgHubActivity extends Activity {
                 coverView.setVisibility(ImageView.GONE);
                 itemCard.addView(coverView);
 
-                // Check cached cover
                 File cachedCover = new File(getStorageDir("Covers"), safeFileName(gameName) + ".jpg");
                 if (cachedCover.exists()) {
                     Bitmap bmp = BitmapFactory.decodeFile(cachedCover.getAbsolutePath());
@@ -458,18 +472,20 @@ public class EmuMpcgHubActivity extends Activity {
                 LinearLayout actions = new LinearLayout(this);
                 actions.setOrientation(LinearLayout.HORIZONTAL);
                 Button bCopy = makeButton("Путь", BG_CARD, NEON_CYAN);
-                Button bDxvk = makeButton("+dxvk.conf", BG_CARD, GREEN_OK);
+                Button bDxvk = makeButton("+dxvk", BG_CARD, GREEN_OK);
+                Button bBat = makeButton("+.bat", BG_CARD, TEXT_PRIMARY);
                 Button bCover = makeButton("Обложка", BG_CARD, AMBER_WARN);
-                Button[] actBtns = {bCopy, bDxvk, bCover};
+                Button[] actBtns = {bCopy, bDxvk, bBat, bCover};
                 for (Button ab : actBtns) {
                     LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, dp(34), 1f);
                     alp.setMargins(dp(2), dp(6), dp(2), 0);
                     ab.setLayoutParams(alp);
-                    ab.setTextSize(10);
+                    ab.setTextSize(9.5f);
                     actions.addView(ab);
                 }
                 bCopy.setOnClickListener(v -> copyToClipboard("Game EXE", f.getAbsolutePath()));
                 bDxvk.setOnClickListener(v -> writeDxvkConfToDir(gameDir, activeDxvkFps, "dxvk.conf"));
+                bBat.setOnClickListener(v -> writeLaunchBat(gameDir, f.getName()));
                 bCover.setOnClickListener(v -> fetchSteamCover(gameName, coverView, bCover));
 
                 itemCard.addView(actions);
@@ -489,7 +505,7 @@ public class EmuMpcgHubActivity extends Activity {
                 if (items == null || items.length() == 0) {
                     runOnUiThread(() -> {
                         btn.setEnabled(true);
-                        btn.setText("Не найдено");
+                        btn.setText("Нет");
                     });
                     return;
                 }
@@ -497,7 +513,7 @@ public class EmuMpcgHubActivity extends Activity {
                 String imgUrl = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + appId + "/header.jpg";
                 File out = new File(getStorageDir("Covers"), safeFileName(gameName) + ".jpg");
                 HttpURLConnection conn = (HttpURLConnection) new URL(imgUrl).openConnection();
-                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.5");
+                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.6");
                 try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(out)) {
                     byte[] buf = new byte[8192];
                     int n;
@@ -509,7 +525,7 @@ public class EmuMpcgHubActivity extends Activity {
                     if (bmp != null) {
                         coverView.setImageBitmap(bmp);
                         coverView.setVisibility(ImageView.VISIBLE);
-                        btn.setText("✓ Обложка");
+                        btn.setText("✓ Фото");
                     } else {
                         btn.setText("Ошибка");
                     }
@@ -517,7 +533,7 @@ public class EmuMpcgHubActivity extends Activity {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     btn.setEnabled(true);
-                    btn.setText("Повторить");
+                    btn.setText("Повтор");
                 });
             }
         }).start();
@@ -547,7 +563,6 @@ public class EmuMpcgHubActivity extends Activity {
     // TAB 2: 1-Click Fix-Packs (.reg) + Redists + 6 Open-Source Driver Repos
     // -----------------------------------------------------------------------
     private void renderDriversAndFixPacksTab() {
-        // 1-Click Fix-Pack (.reg) Library
         LinearLayout fixCard = makeCard(NEON_PURPLE);
         fixCard.addView(makeTitle("Библиотека Fix-Pack (.reg в 1 клик)", NEON_CYAN));
         fixCard.addView(makeMuted("Генерирует готовые файлы реестра в /EmuMPCG/FixPacks/ — запусти через regedit в контейнере."));
@@ -570,7 +585,6 @@ public class EmuMpcgHubActivity extends Activity {
         }
         contentContainer.addView(fixCard);
 
-        // 1-Click Redistributables
         LinearLayout redistCard = makeCard(GREEN_OK);
         redistCard.addView(makeTitle("Библиотеки в 1 клик (VC++ / Mono)", GREEN_OK));
         redistCard.addView(makeMuted("Скачивает официальные установщики в /EmuMPCG/Redists/."));
@@ -587,7 +601,6 @@ public class EmuMpcgHubActivity extends Activity {
         }
         contentContainer.addView(redistCard);
 
-        // 6 Open-Source GitHub Driver & WCP Repos
         try {
             JSONArray sources = new JSONObject(readAsset("emumpcg_driver_hub.json")).getJSONArray("sources");
             for (int i = 0; i < sources.length(); i++) {
@@ -665,9 +678,29 @@ public class EmuMpcgHubActivity extends Activity {
     }
 
     // -----------------------------------------------------------------------
-    // TAB 3: Mod & Localization Manager (with Rollback) + Shader Cache Manager
+    // TAB 3: Touch Controls (.icp) Generator + Mod Manager + Shader Cache
     // -----------------------------------------------------------------------
-    private void renderModsAndCacheTab() {
+    private void renderModsControlsCacheTab() {
+        // 1. Touch Controls (.icp) Generator
+        LinearLayout ctrlCard = makeCard(GREEN_OK);
+        ctrlCard.addView(makeTitle("Профили сенсорного управления (.icp)", GREEN_OK));
+        ctrlCard.addView(makeMuted("Создаёт готовые раскладки в /EmuMPCG/InputControls/ для импорта в меню «Управление»."));
+
+        String[][] profiles = {
+                {"Шутер / Экшен (WASD + Прицел + R/F/Space)", "EmuMPCG_FPS_Shooter.icp", "FPS"},
+                {"RPG / Witcher / Skyrim (WASD + I/M/E/F5)", "EmuMPCG_RPG_Action.icp", "RPG"},
+                {"Стратегия / RTS (Мышь + Esc/Space + 1-4)", "EmuMPCG_RTS_Mouse.icp", "RTS"},
+                {"Геймпад XInput (Экранный Xbox)", "EmuMPCG_Xbox_Gamepad.icp", "GAMEPAD"}
+        };
+        for (String[] pr : profiles) {
+            Button b = makeButton("🎮 " + pr[0], BG_ELEVATED, NEON_CYAN);
+            b.setTextSize(11);
+            b.setOnClickListener(v -> writeIcpProfile(pr[1], pr[2], pr[0]));
+            ctrlCard.addView(b);
+        }
+        contentContainer.addView(ctrlCard);
+
+        // 2. Mod & Localization Manager
         LinearLayout modCard = makeCard(NEON_CYAN);
         modCard.addView(makeTitle("Менеджер модов и русификаторов", NEON_CYAN));
         modCard.addView(makeMuted("Распаковывает .zip мод в папку игры и автоматически сохраняет оригиналы в .emumpcg_backup для отката."));
@@ -709,6 +742,7 @@ public class EmuMpcgHubActivity extends Activity {
         modCard.addView(modStatus);
         contentContainer.addView(modCard);
 
+        // 3. Shader Cache Manager
         LinearLayout cacheCard = makeCard(NEON_PURPLE);
         cacheCard.addView(makeTitle("Менеджер шейдер-кэша (DXVK / Vulkan)", NEON_CYAN));
         cacheCard.addView(makeMuted("Очистка кэша шейдеров (*.dxvk-cache, *.foz, mesa_shader_cache) после обновления драйвера Turnip."));
@@ -734,6 +768,85 @@ public class EmuMpcgHubActivity extends Activity {
         cacheCard.addView(clearCacheBtn);
         cacheCard.addView(cacheInfo);
         contentContainer.addView(cacheCard);
+    }
+
+    private void writeIcpProfile(String fileName, String mode, String label) {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("id", Math.abs(mode.hashCode()) % 10000 + 100);
+            root.put("name", label);
+            root.put("cursorSpeed", 1.0);
+            JSONArray elements = new JSONArray();
+
+            if ("FPS".equals(mode) || "RPG".equals(mode)) {
+                elements.put(makeIcpStick(0.14, 0.72, "KEY_W", "KEY_D", "KEY_S", "KEY_A"));
+                elements.put(makeIcpBtn(0.88, 0.72, "MOUSE_LEFT_BUTTON", "LMB"));
+                elements.put(makeIcpBtn(0.78, 0.56, "MOUSE_RIGHT_BUTTON", "RMB"));
+                elements.put(makeIcpBtn(0.88, 0.42, "KEY_SPACE", "SPACE"));
+                elements.put(makeIcpBtn(0.14, 0.44, "KEY_SHIFT_L", "SHIFT"));
+                elements.put(makeIcpBtn(0.06, 0.14, "KEY_ESC", "ESC"));
+                if ("FPS".equals(mode)) {
+                    elements.put(makeIcpBtn(0.76, 0.76, "KEY_R", "R"));
+                    elements.put(makeIcpBtn(0.68, 0.60, "KEY_F", "F"));
+                    elements.put(makeIcpBtn(0.26, 0.80, "KEY_CTRL_L", "CTRL"));
+                } else {
+                    elements.put(makeIcpBtn(0.76, 0.76, "KEY_E", "E"));
+                    elements.put(makeIcpBtn(0.68, 0.60, "KEY_I", "INV"));
+                    elements.put(makeIcpBtn(0.58, 0.14, "KEY_F5", "F5"));
+                    elements.put(makeIcpBtn(0.46, 0.14, "KEY_M", "MAP"));
+                }
+            } else if ("RTS".equals(mode)) {
+                elements.put(makeIcpBtn(0.88, 0.72, "MOUSE_LEFT_BUTTON", "ЛКМ"));
+                elements.put(makeIcpBtn(0.78, 0.72, "MOUSE_RIGHT_BUTTON", "ПКМ"));
+                elements.put(makeIcpBtn(0.88, 0.52, "KEY_SPACE", "ПАУЗА"));
+                elements.put(makeIcpBtn(0.08, 0.14, "KEY_ESC", "ESC"));
+                elements.put(makeIcpBtn(0.12, 0.72, "KEY_1", "1"));
+                elements.put(makeIcpBtn(0.20, 0.72, "KEY_2", "2"));
+                elements.put(makeIcpBtn(0.28, 0.72, "KEY_3", "3"));
+            } else {
+                elements.put(makeIcpStick(0.15, 0.70, "GAMEPAD_LEFT_THUMB_UP", "GAMEPAD_LEFT_THUMB_RIGHT", "GAMEPAD_LEFT_THUMB_DOWN", "GAMEPAD_LEFT_THUMB_LEFT"));
+                elements.put(makeIcpBtn(0.86, 0.74, "GAMEPAD_BUTTON_A", "A"));
+                elements.put(makeIcpBtn(0.92, 0.62, "GAMEPAD_BUTTON_B", "B"));
+                elements.put(makeIcpBtn(0.80, 0.62, "GAMEPAD_BUTTON_X", "X"));
+                elements.put(makeIcpBtn(0.86, 0.50, "GAMEPAD_BUTTON_Y", "Y"));
+                elements.put(makeIcpBtn(0.12, 0.22, "GAMEPAD_BUTTON_L1", "LB"));
+                elements.put(makeIcpBtn(0.88, 0.22, "GAMEPAD_BUTTON_R1", "RB"));
+                elements.put(makeIcpBtn(0.56, 0.14, "GAMEPAD_BUTTON_START", "START"));
+            }
+
+            root.put("elements", elements);
+            File out = new File(getStorageDir("InputControls"), fileName);
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                fos.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+            }
+            Toast.makeText(this, "✓ Профиль сохранён: " + out.getAbsolutePath(), Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Ошибка .icp: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private JSONObject makeIcpBtn(double x, double y, String binding, String text) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("type", "BUTTON");
+        o.put("shape", "CIRCLE");
+        o.put("bindings", new JSONArray().put(binding));
+        o.put("scale", 1.0);
+        o.put("x", x);
+        o.put("y", y);
+        o.put("toggleSwitch", false);
+        o.put("text", text);
+        return o;
+    }
+
+    private JSONObject makeIcpStick(double x, double y, String up, String right, String down, String left) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("type", "STICK");
+        o.put("shape", "CIRCLE");
+        o.put("bindings", new JSONArray().put(up).put(right).put(down).put(left));
+        o.put("scale", 1.15);
+        o.put("x", x);
+        o.put("y", y);
+        return o;
     }
 
     private void installModWithBackup(String zipPath, String gameDirPath, TextView status) {
@@ -845,9 +958,21 @@ public class EmuMpcgHubActivity extends Activity {
     }
 
     // -----------------------------------------------------------------------
-    // TAB 4: Crash Diagnostics + 1-Tap Backup + Auto-Updater
+    // TAB 4: Thermal CPU Benchmark + Diagnostics + Saves Backup + Updater
     // -----------------------------------------------------------------------
     private void renderSystemTab() {
+        // 1. Live Thermal & CPU Benchmark
+        LinearLayout benchCard = makeCard(AMBER_WARN);
+        benchCard.addView(makeTitle("Термо-бенчмарк CPU (5 сек)", AMBER_WARN));
+        benchCard.addView(makeMuted("Замеряет многопоточную скорость ядер и нагрев, затем советует лучший профиль для POCO F6."));
+        TextView benchOut = makeBody("Готов к тесту. Ядер CPU: " + Runtime.getRuntime().availableProcessors());
+        Button benchBtn = makeButton("Запустить 5-сек тест CPU", AMBER_WARN, BG_OLED);
+        benchBtn.setOnClickListener(v -> runThermalBenchmark(benchBtn, benchOut));
+        benchCard.addView(benchBtn);
+        benchCard.addView(benchOut);
+        contentContainer.addView(benchCard);
+
+        // 2. Crash Diagnostics
         LinearLayout diagCard = makeCard(NEON_CYAN);
         diagCard.addView(makeTitle("Автодиагностика вылетов", NEON_CYAN));
         diagCard.addView(makeMuted("Ищет причины крашей в логах (VC++, DirectX, Vulkan, EMFILE, OOM, XAudio)."));
@@ -858,25 +983,71 @@ public class EmuMpcgHubActivity extends Activity {
         diagCard.addView(diagOut);
         contentContainer.addView(diagCard);
 
+        // 3. Full Backup & Saves-Only Quick Backup
         LinearLayout backupCard = makeCard(GREEN_OK);
-        backupCard.addView(makeTitle("Бэкап папки EmuMPCG", GREEN_OK));
-        backupCard.addView(makeMuted("Упаковывает конфиги, ярлыки, Fix-Packs и сейвы в ZIP в /EmuMPCG/Backups/."));
+        backupCard.addView(makeTitle("Бэкап EmuMPCG и сейвов", GREEN_OK));
+        backupCard.addView(makeMuted("Сохраняет конфиги, Fix-Packs, профили управления и сейвы в /EmuMPCG/Backups/."));
         TextView backupOut = makeMuted("");
-        Button backupBtn = makeButton("Создать ZIP-бэкап", NEON_CYAN, BG_OLED);
-        backupBtn.setOnClickListener(v -> runBackup(backupOut));
-        backupCard.addView(backupBtn);
+        Button savesBtn = makeButton("Быстрый бэкап (конфиги + сейвы)", GREEN_OK, BG_OLED);
+        savesBtn.setOnClickListener(v -> runBackup(backupOut, true));
+        Button fullBtn = makeButton("Полный ZIP-бэкап папки EmuMPCG", NEON_CYAN, BG_OLED);
+        fullBtn.setOnClickListener(v -> runBackup(backupOut, false));
+        backupCard.addView(savesBtn);
+        backupCard.addView(fullBtn);
         backupCard.addView(backupOut);
         contentContainer.addView(backupCard);
 
+        // 4. Auto-Updater
         LinearLayout updCard = makeCard(NEON_PURPLE);
-        updCard.addView(makeTitle("Обновления EmuMPCG (v2.5)", NEON_CYAN));
+        updCard.addView(makeTitle("Обновления EmuMPCG (v2.6)", NEON_CYAN));
         updCard.addView(makeMuted("Проверяет свежий релиз на GitHub MysteriousWraith/EmuMPCG."));
-        TextView updOut = makeBody("Текущая сборка: v2.5.0 (build " + CURRENT_VERSION_CODE + ")");
+        TextView updOut = makeBody("Текущая сборка: v2.6.0 (build " + CURRENT_VERSION_CODE + ")");
         Button updBtn = makeButton("Проверить обновления", NEON_PURPLE, TEXT_PRIMARY);
         updBtn.setOnClickListener(v -> checkUpdates(updOut, updCard));
         updCard.addView(updBtn);
         updCard.addView(updOut);
         contentContainer.addView(updCard);
+    }
+
+    private void runThermalBenchmark(Button btn, TextView out) {
+        btn.setEnabled(false);
+        btn.setText("Идёт тест (5 сек)...");
+        final float startTemp = getBatteryTempC();
+        new Thread(() -> {
+            int threads = Math.min(8, Math.max(4, Runtime.getRuntime().availableProcessors()));
+            final long endTime = System.currentTimeMillis() + 5000L;
+            final AtomicLong ops = new AtomicLong(0);
+            Thread[] workers = new Thread[threads];
+            for (int t = 0; t < threads; t++) {
+                workers[t] = new Thread(() -> {
+                    double acc = 1.0001;
+                    long local = 0;
+                    while (System.currentTimeMillis() < endTime) {
+                        for (int k = 0; k < 2000; k++) {
+                            acc = Math.sqrt(acc * 1.00001 + k) * 0.99999;
+                        }
+                        local += 2000;
+                    }
+                    if (acc > -1) ops.addAndGet(local);
+                });
+                workers[t].start();
+            }
+            for (Thread w : workers) {
+                try { w.join(); } catch (InterruptedException ignored) {}
+            }
+            float endTemp = getBatteryTempC();
+            long score = ops.get() / 10000L;
+            String rec = endTemp >= 41.0f ? "Рекомендация: Тихий 45→90 FPS (Win-FG)"
+                    : (endTemp >= 37.5f ? "Рекомендация: Баланс 60 FPS" : "Рекомендация: Турбо 120 FPS / любой режим");
+            runOnUiThread(() -> {
+                btn.setEnabled(true);
+                btn.setText("Повторить тест CPU");
+                updateThermalBadge();
+                out.setText(String.format(Locale.US,
+                        "✓ Баллы CPU: %d\nТемпература: %.1f°C → %.1f°C\n%s",
+                        score, startTemp, endTemp, rec));
+            });
+        }).start();
     }
 
     private void runCrashDiagnostics(TextView out) {
@@ -922,7 +1093,7 @@ public class EmuMpcgHubActivity extends Activity {
         }
     }
 
-    private void runBackup(TextView out) {
+    private void runBackup(TextView out, boolean savesOnly) {
         out.setText("Создание архива...");
         new Thread(() -> {
             try {
@@ -930,34 +1101,41 @@ public class EmuMpcgHubActivity extends Activity {
                 if (!src.exists()) src = getExternalFilesDir(null);
                 File backupDir = getStorageDir("Backups");
                 String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(new Date());
-                File zipFile = new File(backupDir, "EmuMPCG_Backup_" + stamp + ".zip");
+                String prefix = savesOnly ? "EmuMPCG_Saves_" : "EmuMPCG_Full_";
+                File zipFile = new File(backupDir, prefix + stamp + ".zip");
                 int count;
                 try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
-                    count = zipDir(src, src, zos);
+                    count = zipDir(src, src, zos, savesOnly);
                 }
                 final int finalCount = count;
-                runOnUiThread(() -> out.setText("✓ Бэкап готов (" + finalCount + " файлов): " + zipFile.getAbsolutePath()));
+                runOnUiThread(() -> out.setText("✓ Готово (" + finalCount + " файлов): " + zipFile.getAbsolutePath()));
             } catch (Exception e) {
                 runOnUiThread(() -> out.setText("Ошибка бэкапа: " + e.getMessage()));
             }
         }).start();
     }
 
-    private int zipDir(File root, File cur, ZipOutputStream zos) throws Exception {
+    private int zipDir(File root, File cur, ZipOutputStream zos, boolean savesOnly) throws Exception {
         if (cur == null || !cur.exists()) return 0;
-        if (cur.getName().equals("Backups") || cur.getName().equals("Drivers") || cur.getName().equals("Redists")) return 0;
+        String dn = cur.getName();
+        if (dn.equals("Backups") || dn.equals("Drivers") || dn.equals("Redists") || dn.equals("Covers")) return 0;
         int c = 0;
         File[] files = cur.listFiles();
         if (files == null) return 0;
         for (File f : files) {
-            if (f.isDirectory()) c += zipDir(root, f, zos);
-            else if (f.length() < 50_000_000) {
+            if (f.isDirectory()) c += zipDir(root, f, zos, savesOnly);
+            else if (f.length() < (savesOnly ? 10_000_000 : 50_000_000)) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (savesOnly && !(n.endsWith(".conf") || n.endsWith(".icp") || n.endsWith(".reg")
+                        || n.endsWith(".sav") || n.endsWith(".json") || n.endsWith(".ini") || n.endsWith(".xml"))) {
+                    continue;
+                }
                 String rel = root.toURI().relativize(f.toURI()).getPath();
                 zos.putNextEntry(new ZipEntry(rel));
                 try (FileInputStream fis = new FileInputStream(f)) {
                     byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = fis.read(buf)) > 0) zos.write(buf, 0, n);
+                    int nRead;
+                    while ((nRead = fis.read(buf)) > 0) zos.write(buf, 0, nRead);
                 }
                 zos.closeEntry();
                 c++;
@@ -1001,7 +1179,7 @@ public class EmuMpcgHubActivity extends Activity {
             try {
                 File out = new File(getStorageDir(subDir), fileName);
                 HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.5");
+                conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.6");
                 conn.setInstanceFollowRedirects(true);
                 try (InputStream in = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(out)) {
                     byte[] buf = new byte[16384];
@@ -1069,7 +1247,7 @@ public class EmuMpcgHubActivity extends Activity {
 
     private String httpGet(String urlStr) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-        conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.5");
+        conn.setRequestProperty("User-Agent", "EmuMPCG-Hub/2.6");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(12000);
         StringBuilder sb = new StringBuilder();
