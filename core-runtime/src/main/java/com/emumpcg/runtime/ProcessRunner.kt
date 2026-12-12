@@ -20,11 +20,12 @@ class ProcessRunner(private val context: Context) {
         profile: GameProfile,
         containerManager: ContainerManager,
         env: Map<String, String>,
-        gpuInfo: String
+        gpuInfo: String,
+        elfInspector: (String) -> String = { "ELF" }
     ): Flow<String> = flow {
-        emit("[EmuMPCG v0.6] Инициализация контейнера: ${game.title}")
+        emit("[EmuMPCG v0.7] Автономная сессия: ${game.title}")
         emit("[HW] $gpuInfo")
-        emit("[PROFILE] ${profile.name} | ${profile.resolution} | ${profile.fpsLimit} FPS | BigBlock=${profile.bigBlock} | Async=${profile.dxvkAsync}")
+        emit("[PROFILE] ${profile.name} | ${profile.resolution} | ${profile.fpsLimit} FPS | BB=${profile.bigBlock} | Async=${profile.dxvkAsync}")
 
         val deployedDlls = containerManager.deployDllsToContainer(game.id, profile)
         if (deployedDlls > 0) {
@@ -32,24 +33,29 @@ class ProcessRunner(private val context: Context) {
         }
 
         val launchScript = containerManager.writeLaunchScript(game, profile, env)
-        emit("[SCRIPT] Сгенерирован: ${launchScript.name}")
+        emit("[SCRIPT] Сгенерирован: ${launchScript.name} (DISPLAY=${env["DISPLAY"] ?: ":0"})")
 
-        val customTurnip = env["ADRENOTOOLS_DRIVER_PATH"]
-        if (customTurnip != null) {
-            emit("[GPU] Кастомный драйвер: ${File(customTurnip).name}")
+        val vkIcd = env["VK_ICD_FILENAMES"]
+        if (vkIcd != null) {
+            emit("[VULKAN-ICD] Манифест vk_icd.json подключён -> ${File(env["ADRENOTOOLS_DRIVER_PATH"] ?: "").name}")
+        }
+
+        val chmodCount = containerManager.makeRuntimeBinariesExecutable()
+        if (chmodCount > 0) {
+            emit("[BIN] Права +x выданы для $chmodCount бинарников рантайма")
         }
 
         val wineBin = containerManager.findInstalledWineBinary()
         val translatorBin = containerManager.findInstalledTranslatorBinary()
-        emit("[RUNTIME] Wine: ${wineBin?.let { File(it).name } ?: "не установлен (скачай WCP Wine в Драйверах)"}")
-        emit("[RUNTIME] Translator: ${translatorBin?.let { File(it).name } ?: "не установлен (скачай Box64/FEX в Драйверах)"}")
+        emit("[RUNTIME] Wine: ${wineBin?.let { "${File(it).name} [${elfInspector(it)}]" } ?: "не установлен (жми «Установить движок» в Диске C:)"}")
+        emit("[RUNTIME] Translator: ${translatorBin?.let { "${File(it).name} [${elfInspector(it)}]" } ?: "не установлен"}")
 
         if (wineBin == null) {
-            emit("[READY] Контейнер drive_c и launch.sh готовы. Установи WCP Wine/Proton во вкладке «Драйверы» или открой Termux:X11.")
+            emit("[READY] X11-мост и контейнер готовы. Установи движок Wine + Box64 во вкладке «Диск C:».")
             return@flow
         }
 
-        emit("[EXEC] Попытка запуска через $wineBin...")
+        emit("[EXEC] Запуск процесса: ${File(wineBin).name}...")
         try {
             val cmd = if (translatorBin != null) {
                 listOf(translatorBin, wineBin, game.executablePath)
@@ -57,6 +63,7 @@ class ProcessRunner(private val context: Context) {
                 listOf(wineBin, game.executablePath)
             }
             val pb = ProcessBuilder(cmd).redirectErrorStream(true)
+            pb.directory(containerManager.getDriveCDir(game.id))
             pb.environment().putAll(env)
             val process = pb.start()
             activeProcess = process
@@ -67,9 +74,9 @@ class ProcessRunner(private val context: Context) {
                 }
             }
             val code = process.waitFor()
-            emit("[EXEC] Завершено с кодом: $code")
+            emit("[EXEC] Процесс завершился с кодом: $code")
         } catch (e: Exception) {
-            emit("[EXEC-INFO] Прямой execve ограничен Android SELinux (${e.message}). Используй команду Termux из вкладки «Диск C:».")
+            emit("[EXEC-INFO] Android 15 SELinux ограничил прямой execve (${e.message}). В v0.8 подключим proot/bionic-обёртку в nativeLibraryDir.")
         } finally {
             activeProcess = null
         }

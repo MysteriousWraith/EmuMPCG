@@ -4,66 +4,138 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.util.AttributeSet
+import android.graphics.Path
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 
-class X11SurfaceView @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null
-) : SurfaceView(context, attrs), SurfaceHolder.Callback {
+class X11SurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
+    private var gameTitle: String = "EmuMPCG v0.7"
+    private var statusSubtitle: String = "Инициализация X11-фреймбуфера..."
+    private var cursorX: Float = -1f
+    private var cursorY: Float = -1f
+    private var clickFlashAlpha: Int = 0
+    private var surfaceReady: Boolean = false
 
-    private var statusTitle: String = "EmuMPCG X11 Surface"
-    private var statusSubtitle: String = "Нативное ядро NDK активно"
-
+    private val bgPaint = Paint().apply { color = Color.parseColor("#070B14") }
+    private val gridPaint = Paint().apply {
+        color = Color.parseColor("#111D35")
+        strokeWidth = 1.5f
+    }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E2E8F0")
-        textSize = 46f
+        color = Color.WHITE
+        textSize = 44f
         textAlign = Paint.Align.CENTER
     }
-
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#38BDF8")
-        textSize = 26f
+        textSize = 24f
         textAlign = Paint.Align.CENTER
     }
-
-    private val gridPaint = Paint().apply {
-        color = Color.parseColor("#131C31")
-        strokeWidth = 2f
+    private val cursorFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#38BDF8")
+        style = Paint.Style.FILL
+    }
+    private val cursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#22C55E")
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
     }
 
-    init { holder.addCallback(this) }
+    init {
+        holder.addCallback(this)
+    }
 
     fun updateStatus(title: String, subtitle: String) {
-        statusTitle = title
+        gameTitle = title
         statusSubtitle = subtitle
-        drawFrame()
+        if (surfaceReady) renderFrame()
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) { drawFrame() }
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { drawFrame() }
-    override fun surfaceDestroyed(holder: SurfaceHolder) {}
+    fun moveCursor(dx: Float, dy: Float) {
+        if (width <= 0 || height <= 0) return
+        if (cursorX < 0f || cursorY < 0f) {
+            cursorX = width / 2f
+            cursorY = height / 2f
+        }
+        cursorX = (cursorX + dx * 1.45f).coerceIn(0f, width.toFloat())
+        cursorY = (cursorY + dy * 1.45f).coerceIn(0f, height.toFloat())
+        if (surfaceReady) renderFrame()
+    }
 
-    private fun drawFrame() {
+    fun triggerClickEffect() {
+        if (cursorX < 0f || cursorY < 0f) {
+            cursorX = width / 2f
+            cursorY = height / 2f
+        }
+        clickFlashAlpha = 220
+        if (surfaceReady) renderFrame()
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surfaceReady = true
+        if (cursorX < 0f) {
+            cursorX = width / 2f
+            cursorY = height / 2f
+        }
+        renderFrame()
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        surfaceReady = true
+        if (cursorX < 0f) {
+            cursorX = width / 2f
+            cursorY = height / 2f
+        }
+        renderFrame()
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceReady = false
+    }
+
+    private fun renderFrame() {
         val canvas: Canvas = holder.lockCanvas() ?: return
         try {
-            canvas.drawColor(Color.parseColor("#070B14"))
-            val step = 72f
+            val w = canvas.width.toFloat()
+            val h = canvas.height.toFloat()
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+            val step = 64f
             var x = 0f
-            while (x < width) {
-                canvas.drawLine(x, 0f, x, height.toFloat(), gridPaint)
+            while (x < w) {
+                canvas.drawLine(x, 0f, x, h, gridPaint)
                 x += step
             }
             var y = 0f
-            while (y < height) {
-                canvas.drawLine(0f, y, width.toFloat(), y, gridPaint)
+            while (y < h) {
+                canvas.drawLine(0f, y, w, y, gridPaint)
                 y += step
             }
-            val cx = width / 2f
-            val cy = height / 2f
-            canvas.drawText(statusTitle, cx, cy - 16f, titlePaint)
-            canvas.drawText(statusSubtitle, cx, cy + 32f, subPaint)
+
+            canvas.drawText(gameTitle, w / 2f, h / 2f - 16f, titlePaint)
+            canvas.drawText(statusSubtitle, w / 2f, h / 2f + 26f, subPaint)
+
+            if (cursorX >= 0f && cursorY >= 0f) {
+                if (clickFlashAlpha > 0) {
+                    ripplePaint.alpha = clickFlashAlpha
+                    canvas.drawCircle(cursorX, cursorY, 26f, ripplePaint)
+                    clickFlashAlpha = 0
+                }
+                val path = Path().apply {
+                    moveTo(cursorX, cursorY)
+                    lineTo(cursorX, cursorY + 26f)
+                    lineTo(cursorX + 7f, cursorY + 20f)
+                    lineTo(cursorX + 18f, cursorY + 20f)
+                    close()
+                }
+                canvas.drawPath(path, cursorFillPaint)
+                canvas.drawPath(path, cursorStrokePaint)
+            }
         } finally {
             holder.unlockCanvasAndPost(canvas)
         }

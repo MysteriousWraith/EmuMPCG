@@ -5,7 +5,7 @@ object EnvBuilder {
         game: GameEntry,
         profile: GameProfile,
         containerManager: ContainerManager,
-        display: String = ":0"
+        display: String = "127.0.0.1:0"
     ): Map<String, String> {
         val winePrefix = containerManager.getWinePrefixDir(game.id)
         val shaderCache = containerManager.getShaderCacheDir(game.id)
@@ -33,6 +33,13 @@ object EnvBuilder {
             "EMUMPCG_GAME_EXE" to game.executablePath
         )
 
+        val libDirs = containerManager.findRuntimeLibraryDirs()
+        if (libDirs.isNotEmpty()) {
+            val joined = libDirs.joinToString(":")
+            env["LD_LIBRARY_PATH"] = joined
+            env["BOX64_LD_LIBRARY_PATH"] = joined
+        }
+
         if (profile.shaderCacheEnabled) {
             env["DXVK_STATE_CACHE"] = "1"
             env["DXVK_STATE_CACHE_PATH"] = shaderCache.absolutePath
@@ -46,6 +53,8 @@ object EnvBuilder {
         val turnipSo = containerManager.findPrimarySoPath(turnipDir)
         if (turnipSo != null) {
             env["ADRENOTOOLS_DRIVER_PATH"] = turnipSo
+            val icdFile = containerManager.writeVulkanIcdJson(game.id, turnipSo)
+            env["VK_ICD_FILENAMES"] = icdFile.absolutePath
         }
 
         val dxvkDir = containerManager.getPackageDirById(PackageType.DXVK, profile.selectedDxvkId)

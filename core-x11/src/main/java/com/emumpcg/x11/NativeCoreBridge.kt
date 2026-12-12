@@ -17,6 +17,10 @@ object NativeCoreBridge {
     fun probeThermalC(): Float = if (loaded) runCatching { nativeProbeThermalC() }.getOrDefault(-1f) else -1f
     fun testDriverSo(path: String): String =
         if (loaded) runCatching { nativeTestDriverSo(path) }.getOrDefault("Ошибка вызова NDK") else "NDK не загружен"
+    fun inspectElf(path: String): String =
+        if (loaded) runCatching { nativeInspectElf(path) }.getOrDefault("N/A") else "NDK не загружен"
+    fun chmodExecutable(path: String): Boolean =
+        if (loaded) runCatching { nativeChmodExecutable(path) }.getOrDefault(false) else false
     fun pinCurrentThreadToCores(startCore: Int, endCore: Int): Boolean =
         if (loaded) runCatching { nativePinCores(startCore, endCore) }.getOrDefault(false) else false
 
@@ -25,5 +29,7 @@ object NativeCoreBridge {
     private external fun nativeProbeVulkanExtensions(): String
     private external fun nativeProbeThermalC(): Float
     private external fun nativeTestDriverSo(path: String): String
+    private external fun nativeInspectElf(path: String): String
+    private external fun nativeChmodExecutable(path: String): Boolean
     private external fun nativePinCores(startCore: Int, endCore: Int): Boolean
 }

@@ -53,6 +53,7 @@ import com.emumpcg.runtime.ProcessRunner
 import com.emumpcg.runtime.TouchOverlayLayout
 import com.emumpcg.x11.InputBridge
 import com.emumpcg.x11.NativeCoreBridge
+import com.emumpcg.x11.X11DisplayBridge
 import com.emumpcg.x11.X11SurfaceView
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -62,6 +63,7 @@ import kotlin.math.roundToInt
 class EmulationActivity : ComponentActivity() {
     private lateinit var runner: ProcessRunner
     private var inputBridge: InputBridge? = null
+    private var x11Bridge: X11DisplayBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +80,6 @@ class EmulationActivity : ComponentActivity() {
         val profile = store.loadProfiles().find { it.id == profileId } ?: store.loadProfiles().first()
         val allGames = store.loadGames()
         val game = GameEntry(id = gameId, title = gameTitle, executablePath = gameExe, profileId = profile.id)
-        val env = EnvBuilder.buildEnvironment(game, profile, store.containerManager)
         val gpuInfo = NativeCoreBridge.probeGpu()
         NativeCoreBridge.pinCurrentThreadToCores(profile.cpuAffinity.coreStart, profile.cpuAffinity.coreEnd)
         val initialLayout = store.loadOverlayLayout(game.id)
@@ -94,12 +95,13 @@ class EmulationActivity : ComponentActivity() {
                     containerManager = store.containerManager,
                     game = game,
                     profile = profile,
-                    env = env,
                     initialLayout = initialLayout,
                     onSaveLayout = { store.saveOverlayLayout(game.id, it) },
                     onBridgeReady = { inputBridge = it },
+                    onX11BridgeReady = { x11Bridge = it },
                     onExit = {
                         runner.stop()
+                        x11Bridge?.stop()
                         finish()
                     }
                 )
@@ -123,6 +125,7 @@ class EmulationActivity : ComponentActivity() {
 
     override fun onDestroy() {
         runner.stop()
+        x11Bridge?.stop()
         super.onDestroy()
     }
 }
@@ -137,10 +140,10 @@ private fun EmulationScreen(
     containerManager: ContainerManager,
     game: GameEntry,
     profile: GameProfile,
-    env: Map<String, String>,
     initialLayout: TouchOverlayLayout,
     onSaveLayout: (TouchOverlayLayout) -> Unit,
     onBridgeReady: (InputBridge) -> Unit,
+    onX11BridgeReady: (X11DisplayBridge) -> Unit,
     onExit: () -> Unit
 ) {
     val logs = remember { mutableStateListOf<String>() }
@@ -156,9 +159,11 @@ private fun EmulationScreen(
     var liveFps by remember { mutableIntStateOf(60) }
     var liveTempC by remember { mutableFloatStateOf(store.readTemperatureC()) }
     var liveRamGb by remember { mutableDoubleStateOf(store.readAvailRamGb()) }
+    var surfaceViewRef by remember { mutableStateOf<X11SurfaceView?>(null) }
     val toggledBtnIds = remember { mutableStateListOf<String>() }
 
     val inputBridge = remember { InputBridge { logs.add(it) } }
+    val x11Bridge = remember { X11DisplayBridge { msg -> logs.add(msg) } }
     val density = LocalDensity.current
     val view = LocalView.current
 
@@ -185,7 +190,7 @@ private fun EmulationScreen(
         }
     }
 
-    // Живой термо-монитор и RAM (каждые 2 секунды)
+    // Живой калиброванный термо-монитор и RAM (каждые 2 секунды)
     LaunchedEffect(Unit) {
         while (true) {
             liveTempC = store.readTemperatureC()
@@ -195,8 +200,19 @@ private fun EmulationScreen(
     }
 
     LaunchedEffect(inputBridge) { onBridgeReady(inputBridge) }
+    LaunchedEffect(x11Bridge) { onX11BridgeReady(x11Bridge) }
+
     LaunchedEffect(game.id) {
-        runner.launchSession(game, profile, containerManager, env, gpuInfo).collect { line -> logs.add(line) }
+        x11Bridge.start(0)
+        val env = EnvBuilder.buildEnvironment(game, profile, containerManager, display = x11Bridge.activeDisplay)
+        runner.launchSession(
+            game = game,
+            profile = profile,
+            containerManager = containerManager,
+            env = env,
+            gpuInfo = gpuInfo,
+            elfInspector = { NativeCoreBridge.inspectElf(it) }
+        ).collect { line -> logs.add(line) }
     }
 
     Box(
@@ -208,12 +224,13 @@ private fun EmulationScreen(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 X11SurfaceView(ctx).apply {
-                    updateStatus(gameTitle, "${profile.resolution} • $gpuInfo")
+                    updateStatus(gameTitle, "${profile.resolution} • $gpuInfo • X11 Ready")
+                    surfaceViewRef = this
                 }
             }
         )
 
-        // Правый тачпад-мышь: свайп = курсор, тап = ЛКМ, двойной тап = DoubleClick
+        // Правый тачпад-мышь: свайп = живой курсор, тап = ЛКМ, двойной тап = DoubleClick
         if (showOverlay && !editMode && !showKeyboard && layout.showTouchpadMouse) {
             Box(
                 modifier = Modifier
@@ -223,19 +240,26 @@ private fun EmulationScreen(
                     .pointerInput(Unit) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
+                            surfaceViewRef?.moveCursor(dragAmount.x, dragAmount.y)
                             inputBridge.onPointerMove(dragAmount.x, dragAmount.y)
                         }
                     }
                     .pointerInput(Unit) {
                         detectTapGestures(
-                            onTap = { inputBridge.onMouseClick("LEFT CLICK") },
-                            onDoubleTap = { inputBridge.onMouseClick("DOUBLE CLICK") }
+                            onTap = {
+                                surfaceViewRef?.triggerClickEffect()
+                                inputBridge.onMouseClick("LEFT CLICK")
+                            },
+                            onDoubleTap = {
+                                surfaceViewRef?.triggerClickEffect()
+                                inputBridge.onMouseClick("DOUBLE CLICK")
+                            }
                         )
                     }
             )
         }
 
-        // Компактная Термо-HUD плашка ВНИЗУ по центру (FPS + температура °C + RAM)
+        // Компактная Термо-HUD плашка ВНИЗУ по центру (FPS + калиброванная °C + RAM)
         if (profile.showHud && !editMode && !showKeyboard) {
             val hudColor = when {
                 liveTempC >= 44f -> Color(0xFFEF4444)
@@ -254,7 +278,7 @@ private fun EmulationScreen(
                     .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = "$liveFps FPS • $tempLabel • $ramLabel • BB${profile.bigBlock}",
+                    text = "$liveFps FPS • $tempLabel • $ramLabel • X11 • BB${profile.bigBlock}",
                     color = hudColor,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
@@ -475,7 +499,6 @@ private fun EmulationScreen(
             }
         }
 
-        // Встроенная компактная экранная клавиатура QWERTY
         if (showKeyboard) {
             MiniQwertyKeyboard(
                 modifier = Modifier

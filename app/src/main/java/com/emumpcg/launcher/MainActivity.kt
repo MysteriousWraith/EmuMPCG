@@ -434,6 +434,50 @@ fun EmuLauncherApp(
                     profiles = profiles,
                     store = store,
                     refreshTick = containerRefreshTick,
+                    isInstallingEngine = activeDownloadId == "engine_bundle",
+                    engineProgress = downloadProgress,
+                    engineStatus = downloadStatus,
+                    onInstallEngine = {
+                        if (activeDownloadId == null) {
+                            activeDownloadId = "engine_bundle"
+                            downloadProgress = 0.05f
+                            downloadStatus = "Поиск свежего Wine/Proton и Box64/FEX в WCP Hub..."
+                            scope.launch {
+                                val currentCatalog = packages.ifEmpty { store.loadCatalogPackages() }
+                                val fetched = if (currentCatalog.none { it.type == PackageType.WINE }) {
+                                    DriverCatalogFetcher.fetchLivePackages().getOrDefault(currentCatalog).also {
+                                        if (it.isNotEmpty()) store.saveLiveCatalog(it)
+                                    }
+                                } else currentCatalog
+                                val winePkg = fetched.firstOrNull { it.type == PackageType.WINE }
+                                val transPkg = fetched.firstOrNull { it.type == PackageType.TRANSLATOR }
+                                val targets = listOfNotNull(winePkg, transPkg)
+                                if (targets.isEmpty()) {
+                                    catalogBanner = "WCP-пакеты Wine/Box64 не найдены — обнови каталог на вкладке «Драйверы»."
+                                } else {
+                                    var okCount = 0
+                                    for (pkg in targets) {
+                                        downloadStatus = "Установка ${pkg.name}..."
+                                        val res = PackageDownloader.downloadAndInstall(
+                                            urlString = pkg.downloadUrl,
+                                            targetDir = store.containerManager.getPackageDir(pkg),
+                                            tmpDir = store.containerManager.tmpDir
+                                        ) { pr, msg ->
+                                            downloadProgress = pr
+                                            downloadStatus = "${pkg.name}: $msg"
+                                        }
+                                        if (res.isSuccess) okCount++
+                                    }
+                                    val chmods = store.containerManager.makeRuntimeBinariesExecutable()
+                                    packages = store.loadCatalogPackages()
+                                    storageMb = store.containerManager.totalStorageMb()
+                                    containerRefreshTick++
+                                    catalogBanner = "Движок установлен ($okCount пак., +x выдано для $chmods бинарников)!"
+                                }
+                                activeDownloadId = null
+                            }
+                        }
+                    },
                     onOpenExplorer = { explorerGame = it },
                     onDeployDlls = { game, profile ->
                         val count = store.containerManager.deployDllsToContainer(game.id, profile)
@@ -622,7 +666,7 @@ private fun EmuTopTelemetryBar(telemetry: DeviceTelemetry, storageMb: Long) {
                         .border(1.dp, NeonPurple, RoundedCornerShape(6.dp))
                         .padding(horizontal = 7.dp, vertical = 2.dp)
                 ) {
-                    Text("v0.6", fontSize = 11.sp, color = NeonPurple, fontWeight = FontWeight.Bold)
+                    Text("v0.7", fontSize = 11.sp, color = NeonPurple, fontWeight = FontWeight.Bold)
                 }
             }
             Box(
@@ -929,6 +973,10 @@ private fun ContainersTab(
     profiles: List<GameProfile>,
     store: LauncherStore,
     refreshTick: Int,
+    isInstallingEngine: Boolean,
+    engineProgress: Float,
+    engineStatus: String,
+    onInstallEngine: () -> Unit,
     onOpenExplorer: (GameEntry) -> Unit,
     onDeployDlls: (GameEntry, GameProfile) -> Unit,
     onBackupSaves: (GameEntry) -> Unit,
@@ -957,28 +1005,44 @@ private fun ContainersTab(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Статус нативного рантайма", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    val wineElf = remember(wineBin) { wineBin?.let { NativeCoreBridge.inspectElf(it) } }
+                    val transElf = remember(transBin) { transBin?.let { NativeCoreBridge.inspectElf(it) } }
                     Text(
-                        "Wine / Proton: ${wineBin?.substringAfterLast("/") ?: "не установлен (скачай в Драйверах -> WCP Hub)"}",
+                        "Wine / Proton: ${if (wineBin != null) "${wineBin.substringAfterLast("/")} ($wineElf)" else "не установлен"}",
                         fontSize = 12.sp,
                         color = if (wineBin != null) NeonGreen else NeonAmber
                     )
                     Text(
-                        "Box64 / FEX: ${transBin?.substringAfterLast("/") ?: "не установлен"}",
+                        "Box64 / FEX: ${if (transBin != null) "${transBin.substringAfterLast("/")} ($transElf)" else "не установлен"}",
                         fontSize = 12.sp,
                         color = if (transBin != null) NeonGreen else NeonAmber
                     )
                     Text(
-                        "Termux:X11: ${if (hasTermuxX11) "Установлен и готов" else "не найден на телефоне"}",
-                        fontSize = 12.sp,
-                        color = if (hasTermuxX11) NeonGreen else Color(0xFF94A3B8)
+                        "Встроенный X11-мост: Активен (127.0.0.1:0) • Termux:X11: ${if (hasTermuxX11) "есть" else "не обязателен"}",
+                        fontSize = 11.sp,
+                        color = NeonCyan
                     )
+                    if (isInstallingEngine) {
+                        LinearProgressIndicator(progress = { engineProgress }, modifier = Modifier.fillMaxWidth(), color = NeonCyan)
+                        Text(engineStatus, fontSize = 11.sp, color = NeonCyan)
+                    }
                     Spacer(Modifier.height(4.dp))
                     Button(
-                        onClick = onOpenTermuxX11,
+                        onClick = onInstallEngine,
+                        enabled = !isInstallingEngine,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonPurple, contentColor = Color.White)
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = DeepObsidian)
                     ) {
-                        Text("Открыть Termux:X11 (вывод экрана)", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (wineBin != null) "Обновить движок (Wine + Box64/FEX)" else "Установить движок (Wine + Box64/FEX)",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenTermuxX11,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Открыть Termux:X11 (внешний экран)", fontSize = 12.sp)
                     }
                 }
             }
@@ -995,7 +1059,7 @@ private fun ContainersTab(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(game.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Text(
-                        "Диск C: ${summary.sizeMb} МБ • Кэш: ${summary.shaderCacheMb} МБ • sys32: ${summary.system32DllCount} DLL • syswow64: ${summary.syswow64DllCount} DLL",
+                        "Диск C: ${summary.sizeMb} МБ • Кэш: ${summary.shaderCacheMb} МБ • sys32: ${summary.system32DllCount} • sys64: ${summary.syswow64DllCount} • ICD: ${if (summary.hasVulkanIcd) "ON" else "OFF"}",
                         fontSize = 11.sp,
                         color = NeonCyan
                     )

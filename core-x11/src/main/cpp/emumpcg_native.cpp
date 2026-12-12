@@ -2,12 +2,14 @@
 #include <dlfcn.h>
 #include <sched.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <vulkan/vulkan.h>
 #include <android/log.h>
 #include <string>
 #include <sstream>
 #include <fstream>
-#include <vector>
+#include <algorithm>
+#include <cctype>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "EmuMPCGCore", __VA_ARGS__)
 
@@ -130,8 +132,27 @@ static std::string testCustomDriverSo(const std::string& path) {
     if (icdSym) oss << "[vk_icdGetInstanceProcAddr] ";
     if (vkSym) oss << "[vkGetInstanceProcAddr] ";
     if (negSym) oss << "[ICD Negotiate]";
-    if (!icdSym && !vkSym) oss << "(символы Vulkan ICD не найдены — возможно вспомогательная библиотека)";
+    if (!icdSym && !vkSym) oss << "(символы Vulkan ICD не найдены — вспомогательная библиотека)";
     return oss.str();
+}
+
+static std::string inspectElfBinary(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return "Файл не открыт";
+    unsigned char hdr[20]{};
+    f.read(reinterpret_cast<char*>(hdr), 20);
+    if (f.gcount() < 20) return "Слишком короткий файл";
+    if (hdr[0] != 0x7F || hdr[1] != 'E' || hdr[2] != 'L' || hdr[3] != 'F') {
+        return "Не ELF (возможно shell-скрипт)";
+    }
+    const char* cls = (hdr[4] == 2) ? "64-bit" : "32-bit";
+    uint16_t machine = static_cast<uint16_t>(hdr[18]) | (static_cast<uint16_t>(hdr[19]) << 8);
+    const char* arch = "Unknown";
+    if (machine == 183) arch = "ARM64 (AArch64)";
+    else if (machine == 62) arch = "x86_64";
+    else if (machine == 3) arch = "x86 (i386)";
+    else if (machine == 40) arch = "ARM32";
+    return std::string("ELF ") + cls + " " + arch;
 }
 
 static std::string probeCpuTopology() {
@@ -151,20 +172,32 @@ static std::string probeCpuTopology() {
     return oss.str();
 }
 
-static float probeThermalZoneC() {
-    float best = -1.0f;
-    for (int i = 0; i < 40; ++i) {
-        std::string path = "/sys/class/thermal/thermal_zone" + std::to_string(i) + "/temp";
-        std::ifstream f(path);
+static float probeCalibratedThermalC() {
+    // Фильтруем только реальные датчики батареи/корпуса (battery/bms/skin/xo-therm),
+    // чтобы не хватать 72°C с внутренних PMIC/модемных сенсоров Snapdragon.
+    for (int i = 0; i < 60; ++i) {
+        std::string typePath = "/sys/class/thermal/thermal_zone" + std::to_string(i) + "/type";
+        std::ifstream tf(typePath);
+        std::string zoneType;
+        if (!(tf >> zoneType)) continue;
+        std::transform(zoneType.begin(), zoneType.end(), zoneType.begin(), [](unsigned char c) { return std::tolower(c); });
+        bool isGoodZone = (zoneType.find("battery") != std::string::npos) ||
+                          (zoneType.find("bms") != std::string::npos) ||
+                          (zoneType.find("skin") != std::string::npos) ||
+                          (zoneType.find("xo-therm") != std::string::npos);
+        if (!isGoodZone) continue;
+
+        std::string tempPath = "/sys/class/thermal/thermal_zone" + std::to_string(i) + "/temp";
+        std::ifstream f(tempPath);
         long raw = 0;
         if (f >> raw) {
             float c = (raw > 1000) ? (raw / 1000.0f) : static_cast<float>(raw);
-            if (c >= 18.0f && c <= 95.0f && c > best) {
-                best = c;
+            if (c >= 18.0f && c <= 65.0f) {
+                return c;
             }
         }
     }
-    return best;
+    return -1.0f;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -188,7 +221,7 @@ Java_com_emumpcg_x11_NativeCoreBridge_nativeProbeVulkanExtensions(JNIEnv* env, j
 
 extern "C" JNIEXPORT jfloat JNICALL
 Java_com_emumpcg_x11_NativeCoreBridge_nativeProbeThermalC(JNIEnv*, jobject) {
-    return probeThermalZoneC();
+    return probeCalibratedThermalC();
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -198,6 +231,24 @@ Java_com_emumpcg_x11_NativeCoreBridge_nativeTestDriverSo(JNIEnv* env, jobject, j
     std::string res = testCustomDriverSo(cPath ? std::string(cPath) : "");
     env->ReleaseStringUTFChars(jPath, cPath);
     return env->NewStringUTF(res.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_emumpcg_x11_NativeCoreBridge_nativeInspectElf(JNIEnv* env, jobject, jstring jPath) {
+    if (!jPath) return env->NewStringUTF("Пустой путь");
+    const char* cPath = env->GetStringUTFChars(jPath, nullptr);
+    std::string res = inspectElfBinary(cPath ? std::string(cPath) : "");
+    env->ReleaseStringUTFChars(jPath, cPath);
+    return env->NewStringUTF(res.c_str());
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_emumpcg_x11_NativeCoreBridge_nativeChmodExecutable(JNIEnv* env, jobject, jstring jPath) {
+    if (!jPath) return JNI_FALSE;
+    const char* cPath = env->GetStringUTFChars(jPath, nullptr);
+    int res = cPath ? chmod(cPath, 0755) : -1;
+    env->ReleaseStringUTFChars(jPath, cPath);
+    return res == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

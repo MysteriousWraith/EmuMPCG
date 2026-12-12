@@ -13,6 +13,9 @@ val NeonCyan = Color(0xFF38BDF8)
 val NeonPurple = Color(0xFFA855F7)
 val NeonGreen = Color(0xFF22C55E)
 val NeonAmber = Color(0xFFF59E0B)
+val DeepObsidian = CyberBg
+val SurfaceDark = CyberSurface
+val CardDark = CyberCard
 
 private val EmuGamingColors = darkColorScheme(
     primary = NeonCyan,
@@ -34,7 +37,3 @@ fun EmuMpcgTheme(content: @Composable () -> Unit) {
         content = content
     )
 }
-
-val DeepObsidian = CyberBg
-val SurfaceDark = CyberSurface
-val CardDark = CyberCard
