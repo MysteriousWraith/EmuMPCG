@@ -1,4 +1,4 @@
-name: Build EmuMPCG v2.0 Bionic (FrameGen + Compose)
+name: Build EmuMPCG v2.1 Bionic (Cyber-Neon + POCO F6 + Auto-Update)
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Clone next-gen Bannerlator engine (Win-FG Native + LSFG + Compose + Proton 10/11)
+      - name: Clone next-gen Bannerlator engine (Win-FG Native + LSFG + NeuralScale + Compose + Proton 10/11)
         run: |
           rm -rf engine
           git clone --recursive --depth 1 --shallow-submodules https://github.com/The412Banner/Bannerlator.git engine
@@ -63,7 +63,7 @@ jobs:
               print("imagefs not in git repo — fetching latest release APK from The412Banner/Bannerlator...")
               req = urllib.request.Request(
                   "https://api.github.com/repos/The412Banner/Bannerlator/releases/latest",
-                  headers={"User-Agent": "EmuMPCG-CI/2.0", "Accept": "application/vnd.github+json"}
+                  headers={"User-Agent": "EmuMPCG-CI/2.1", "Accept": "application/vnd.github+json"}
               )
               with urllib.request.urlopen(req, timeout=30) as resp:
                   rel = json.loads(resp.read().decode("utf-8"))
@@ -96,8 +96,6 @@ jobs:
                                   extracted += 1
                   os.remove("upstream_release.apk")
                   print(f"Extracted {extracted} runtime asset files into {assets_dir}")
-              else:
-                  print("No release APK found; relying on Gradle preBuild asset tasks")
           EOF
           ls -lh engine/app/src/main/assets | head -n 40
 
@@ -112,7 +110,7 @@ jobs:
             echo "WARNING: KEYSTORE_BASE64 secret not set"
           fi
 
-      - name: Apply EmuMPCG v2.0 customization (Cyber-Neon Theme, Icons, Russian UI, Signing, Flavor Detection)
+      - name: Apply EmuMPCG v2.1 upgrades (Cyber-Neon Compose, POCO F6 Presets, Driver Hub, In-App Updater, Russian UI)
         run: |
           python3 scripts/rebrand_emumpcg.py
 
@@ -140,7 +138,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmuMPCG v2.0 Bionic Release APK
+      - name: Build EmuMPCG v2.1 Bionic Release APK
         working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -152,7 +150,7 @@ jobs:
           echo "Running Gradle task: $GRADLE_TASK"
           ./gradlew "$GRADLE_TASK" -x lint --no-daemon --console=plain
 
-      - name: Collect built APK
+      - name: Collect built APK & generate in-app update.json
         run: |
           mkdir -p dist
           APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" ! -name "*unsigned*" | head -n 1)
@@ -161,22 +159,37 @@ jobs:
           fi
           echo "Built APK: $APK_FILE"
           ls -lh "$APK_FILE"
-          cp "$APK_FILE" dist/EmuMPCG-v2.0-Bionic.apk
+          cp "$APK_FILE" dist/EmuMPCG-v2.1-Bionic.apk
+          SHA256=$(sha256sum dist/EmuMPCG-v2.1-Bionic.apk | awk '{print $1}')
+          SIZE=$(stat -c%s dist/EmuMPCG-v2.1-Bionic.apk)
+          cat << EOF > dist/update.json
+          {
+            "versionCode": 21,
+            "versionName": "2.1.0-EmuMPCG-Bionic",
+            "tag": "v2.1-bionic",
+            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.1-bionic/EmuMPCG-v2.1-Bionic.apk",
+            "sha256": "${SHA256}",
+            "sizeBytes": ${SIZE},
+            "notes": "EmuMPCG v2.1 Bionic: Cyber-Neon Compose UI, POCO F6 Cold FrameGen & Max FPS presets, Driver/WCP Hub manifest, In-App Updater."
+          }
+          EOF
+          cat dist/update.json
 
-      - name: Publish direct APK to GitHub Releases (1-tap download, no ZIP!)
+      - name: Publish direct APK + update.json to GitHub Releases (1-tap download, no ZIP!)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.0-bionic --yes || true
-          git tag -f v2.0-bionic
-          git push -f origin v2.0-bionic
-          gh release create v2.0-bionic dist/EmuMPCG-v2.0-Bionic.apk \
-            --title "EmuMPCG v2.0 Bionic (FrameGen + Compose)" \
-            --notes "Прямая загрузка APK без ZIP! База Bannerlator: встроенная генерация кадров Win-FG Native + LSFG, NeuralScale, Proton 10/11, FEX 2609, Box64, 120-144 Гц, тема Cyber-Neon и русский интерфейс."
+          gh release delete v2.1-bionic --yes || true
+          git tag -f v2.1-bionic
+          git push -f origin v2.1-bionic
+          gh release create v2.1-bionic dist/EmuMPCG-v2.1-Bionic.apk dist/update.json \
+            --latest \
+            --title "EmuMPCG v2.1 Bionic (Cyber-Neon + POCO F6 + FrameGen)" \
+            --notes "Прямая загрузка APK без ZIP! Что нового в v2.1: глубокий Cyber-Neon дизайн в Jetpack Compose, автообновление через MysteriousWraith/EmuMPCG Releases (update.json), профили POCO F6 (Холодный FrameGen 45->90 FPS, Max FPS 120 Гц, DX11/DX12), каталог драйверов Turnip/WCP и русский интерфейс."
 
-      - name: Upload EmuMPCG v2.0 Bionic APK Artifact (backup)
+      - name: Upload EmuMPCG v2.1 Bionic APK Artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v2.0-Bionic-APK
-          path: dist/EmuMPCG-v2.0-Bionic.apk
+          name: EmuMPCG-v2.1-Bionic-APK
+          path: dist/EmuMPCG-v2.1-Bionic.apk
           retention-days: 30
