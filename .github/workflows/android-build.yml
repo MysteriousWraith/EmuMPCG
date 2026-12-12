@@ -17,12 +17,13 @@ jobs:
       - name: Checkout EmuMPCG repository
         uses: actions/checkout@v4
 
-      - name: Free disk space & install native build tools (glslangValidator, Pillow, zstd)
+      - name: Free disk space & install native build tools (glslangValidator, Pillow, zstd, Rust Android target)
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/25.* /opt/ghc || true
           sudo apt-get update -qq
           sudo apt-get install -y -qq glslang-tools python3-pil zstd ninja-build
           which glslangValidator
+          rustup target add aarch64-linux-android
           df -h
 
       - name: Set up JDK 17
@@ -37,7 +38,6 @@ jobs:
           git clone --recursive --depth 1 --shallow-submodules https://github.com/The412Banner/Bannerlator.git engine
           cd engine
           git submodule update --init --recursive || true
-          # Ensure adrenotools/lib/linkernsbypass is present if referenced
           for AD_DIR in app/src/main/cpp/adrenotools app/src/main/cpp/extras/adrenotools app/src/main/cpp/3rdparty/adrenotools; do
             if [ -d "$AD_DIR" ] && [ ! -f "$AD_DIR/lib/linkernsbypass/CMakeLists.txt" ]; then
               rm -rf "$AD_DIR/lib/linkernsbypass"
@@ -116,18 +116,25 @@ jobs:
         run: |
           python3 scripts/rebrand_emumpcg.py
 
-      - name: Install required Android NDK / CMake / SDK components
+      - name: Install required Android NDK / CMake / SDK components & build bannerin Rust native lib
         run: |
           NDK_VER=$(grep -oE 'ndkVersion\s*=?\s*["'\''][^"'\'']+["'\'']' engine/app/build.gradle* | head -n1 | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' || true)
           echo "Detected NDK version: ${NDK_VER:-default}"
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           if [ -n "$NDK_VER" ]; then
             $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;${NDK_VER}" "cmake;3.22.1" || true
-            if [ -d "$ANDROID_HOME/ndk/${NDK_VER}/shader-tools/linux-x86_64" ]; then
-              echo "$ANDROID_HOME/ndk/${NDK_VER}/shader-tools/linux-x86_64" >> $GITHUB_PATH
-            fi
+            NDK_DIR="$ANDROID_HOME/ndk/${NDK_VER}"
           else
             $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.2.12479018" "cmake;3.22.1" || true
+            NDK_DIR=$(ls -d $ANDROID_HOME/ndk/* | sort -V | tail -n1)
+          fi
+          if [ -d "$NDK_DIR/shader-tools/linux-x86_64" ]; then
+            echo "$NDK_DIR/shader-tools/linux-x86_64" >> $GITHUB_PATH
+          fi
+          if [ -f "engine/app/src/main/cpp/bannerin/ci/build.sh" ]; then
+            echo "Building bannerin native Rust library with NDK_DIR=$NDK_DIR..."
+            chmod +x engine/app/src/main/cpp/bannerin/ci/build.sh
+            (cd engine/app/src/main/cpp && NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin" bash bannerin/ci/build.sh android)
           fi
 
       - name: Setup Gradle
@@ -143,7 +150,6 @@ jobs:
           rm -rf app/src/main/assets/dexopt && chmod +x gradlew
           GRADLE_TASK=$(cat .emumpcg_gradle_task 2>/dev/null || echo "assembleRelease")
           echo "Running Gradle task: $GRADLE_TASK"
-          ./gradlew "$GRADLE_TASK" -x lintVitalRelease -x lintVitalAnalyzeRelease --no-daemon --console=plain || \
           ./gradlew "$GRADLE_TASK" -x lint --no-daemon --console=plain
 
       - name: Collect built APK
@@ -166,7 +172,7 @@ jobs:
           git push -f origin v2.0-bionic
           gh release create v2.0-bionic dist/EmuMPCG-v2.0-Bionic.apk \
             --title "EmuMPCG v2.0 Bionic (FrameGen + Compose)" \
-            --notes "Прямая загрузка APK без ZIP! База Bannerlator: встроенная генерация кадров Win-FG Native + LSFG, Proton 10/11, FEX 2609, Box64, 120-144 Гц, тема Cyber-Neon и русский интерфейс."
+            --notes "Прямая загрузка APK без ZIP! База Bannerlator: встроенная генерация кадров Win-FG Native + LSFG, NeuralScale, Proton 10/11, FEX 2609, Box64, 120-144 Гц, тема Cyber-Neon и русский интерфейс."
 
       - name: Upload EmuMPCG v2.0 Bionic APK Artifact (backup)
         uses: actions/upload-artifact@v4

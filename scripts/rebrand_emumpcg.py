@@ -392,6 +392,16 @@ ru_strings = os.path.join(ru_dir, "strings.xml")
 if os.path.exists(base_strings):
     try:
         base_root = ET.parse(base_strings).getroot()
+        other_ru_keys = set()
+        if os.path.isdir(ru_dir):
+            for other_fn in os.listdir(ru_dir):
+                if other_fn.endswith(".xml") and other_fn != "strings.xml":
+                    try:
+                        for elem in ET.parse(os.path.join(ru_dir, other_fn)).getroot().findall("string"):
+                            if elem.attrib.get("name"):
+                                other_ru_keys.add(elem.attrib["name"])
+                    except Exception:
+                        pass
         existing_ru = {}
         if os.path.exists(ru_strings):
             try:
@@ -404,7 +414,7 @@ if os.path.exists(base_strings):
         translated = 0
         for elem in base_root.findall("string"):
             key = elem.attrib.get("name")
-            if not key or elem.attrib.get("translatable") == "false":
+            if not key or elem.attrib.get("translatable") == "false" or key in other_ru_keys:
                 continue
             val = (elem.text or "").strip()
             if key == "app_name":
