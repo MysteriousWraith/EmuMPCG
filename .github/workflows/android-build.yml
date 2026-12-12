@@ -134,7 +134,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          chmod +x gradlew
+          rm -rf app/src/main/assets/dexopt && chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --console=plain
 
       - name: Collect built APK
