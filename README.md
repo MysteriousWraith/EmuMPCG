@@ -1,11 +1,16 @@
-# EmuMPCG v0.6
+# EmuMPCG v1.0 Bionic (Real PC Game Engine)
 
-Android PC Game Emulator Frontend & NDK Runtime Launcher, оптимизированный под POCO F6 (Snapdragon 8s Gen 3 / Adreno 735 / Vulkan 1.3).
+Полноценный автономный эмулятор ПК-игр для Android (оптимизировано под POCO F6 — Snapdragon 8s Gen 3 / Adreno 735 / 120 Гц), собранный на базе открытого движка **Winlator Bionic / Ludashi Plus** (`TripleJ160/Winlator-Ludashi-Plus`, ветка `ludashi-3.0`).
 
-## Что нового в v0.6
-- **C++17 NDK Core**: чтение температуры чипа/батареи (`thermal_zone`), тест кастомных Turnip `.so` драйверов (`dlopen` + `vk_icdGetInstanceProcAddr`) и подсчёт расширений Vulkan.
-- **Термо-HUD + виброотдача**: реальные FPS, температура °C, свободная ОЗУ и тактильный отклик (Haptic Feedback) на сенсорных кнопках.
-- **Умный редактор управления**: выбор любой клавиши при добавлении кнопки, режим Toggle (переключатель без удержания) и копирование раскладки между играми.
-- **Проводник «Диска C:» + редактор `.ini`**: навигация по `drive_c`, импорт модов/русификаторов/сейвов и встроенный редактор `.ini`/`.cfg`/`.txt`.
-- **Бэкап сохранений и кэш шейдеров**: архивация сейвов в `Download/EmuMPCG_Saves` в 1 тап и менеджер DXVK/Vulkan Shader Cache.
-- **Глубокий тюнинг графики**: `DXVK_ASYNC`, `MESA_VK_WSI_PRESENT_MODE`, `BOX64_DYNAREC_CALLRET`, пресеты под движки и расширенный каталог WCP (Wine/Proton + Box64/FEX).
+## Что внутри v1.0 Bionic
+- **Реальный запуск Windows `.exe` игр** (x86_64 через **Box86/Box64** и Arm64EC через **FEXCore** + **Wine/Proton**).
+- **Direct-Render (DAC) / Trojan-Blit / Native X11** с адаптивной синхронизацией **120 Гц** (~3 мс задержка).
+- **Полный встроенный `imagefs`** (Wine/Proton, Box64, FEXCore, DXVK, VKD3D, Turnip, PulseAudio) — APK весит ~500 МБ и запускает реальные 3D-игры без Termux.
+- **Устанавливается как `EmuMPCG` (`com.emumpcg.launcher`)** по твоей постоянной подписи `emumpcg.jks` — не конфликтует с установленным Winlator Ludashi.
+
+## Благодарности (Open-Source Credits)
+- Winlator by brunodev85
+- Winlator Bionic by Pipetto-crypto
+- Winlator CMod by CoffinColors
+- Winlator Ludashi / Plus by StevenMXZ & TripleJ160
+- Wine, Proton, Box64, FEXCore, Mesa Turnip, DXVK, VKD3D

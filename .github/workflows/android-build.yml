@@ -1,65 +1,136 @@
-name: Build EmuMPCG APK
+name: Build EmuMPCG v1.0 Bionic APK
 
 on:
   push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout repository
+      - name: Checkout EmuMPCG repository
         uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/25.* /opt/ghc || true
+          df -h
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
           java-version: '17'
+          distribution: 'temurin'
 
-      - name: Install Android NDK and CMake
+      - name: Clone open-source Winlator Bionic / Ludashi Plus engine
         run: |
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264" "cmake;3.22.1"
+          rm -rf engine
+          git clone --depth 1 --branch ludashi-3.0 https://github.com/TripleJ160/Winlator-Ludashi-Plus.git engine
+          ls -la engine
+          ls -la engine/app/src/main/assets || true
 
-      - name: Decode signing keystore (if configured)
+      - name: Fetch full runtime assets (imagefs, Wine/Proton, Box64, FEXCore, DXVK, Turnip)
+        run: |
+          python3 - << 'EOF'
+          import json, os, urllib.request, zipfile
+
+          assets_dir = "engine/app/src/main/assets"
+          os.makedirs(assets_dir, exist_ok=True)
+          existing = os.listdir(assets_dir)
+          has_imagefs = any("imagefs" in f.lower() for f in existing)
+          print("Existing assets in git:", existing)
+
+          if not has_imagefs:
+              print("imagefs not in git repo — fetching latest release APK from TripleJ160/Winlator-Ludashi-Plus...")
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/TripleJ160/Winlator-Ludashi-Plus/releases/latest",
+                  headers={"User-Agent": "EmuMPCG-CI/1.0", "Accept": "application/vnd.github+json"}
+              )
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  rel = json.loads(resp.read().decode("utf-8"))
+              apk_url = None
+              for a in rel.get("assets", []):
+                  name = a.get("name", "").lower()
+                  if name.endswith(".apk") and ("vanilla" in name or "bionic" in name):
+                      apk_url = a["browser_download_url"]
+                      break
+              if not apk_url:
+                  for a in rel.get("assets", []):
+                      if a.get("name", "").lower().endswith(".apk"):
+                          apk_url = a["browser_download_url"]
+                          break
+              assert apk_url, "No release APK found to extract assets!"
+              print("Downloading release APK:", apk_url)
+              urllib.request.urlretrieve(apk_url, "upstream_release.apk")
+              extracted = 0
+              with zipfile.ZipFile("upstream_release.apk", "r") as zf:
+                  for info in zf.infolist():
+                      if info.filename.startswith("assets/") and not info.is_dir():
+                          rel_path = info.filename[len("assets/"):]
+                          dest = os.path.join(assets_dir, rel_path)
+                          if not os.path.exists(dest):
+                              os.makedirs(os.path.dirname(dest), exist_ok=True)
+                              with zf.open(info) as src, open(dest, "wb") as dst:
+                                  dst.write(src.read())
+                              extracted += 1
+              os.remove("upstream_release.apk")
+              print(f"Extracted {extracted} runtime asset files into {assets_dir}")
+          EOF
+          ls -lh engine/app/src/main/assets | head -n 40
+
+      - name: Decode permanent EmuMPCG signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > app/release-signing.jks
-            echo "HAS_KEYSTORE=true" >> $GITHUB_ENV
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > engine/app/release-signing.jks
+            ls -lh engine/app/release-signing.jks
           else
-            echo "HAS_KEYSTORE=false" >> $GITHUB_ENV
+            echo "WARNING: KEYSTORE_BASE64 secret not set, APK will be unsigned or debug-signed"
           fi
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Rebrand engine to EmuMPCG & apply permanent signing + Maven mirror
+        run: |
+          python3 scripts/rebrand_emumpcg.py
 
-      - name: Build APK
+      - name: Install required Android NDK / CMake / SDK components
+        run: |
+          NDK_VER=$(grep -oE 'ndkVersion\s*=?\s*["'\''][^"'\'']+["'\'']' engine/app/build.gradle* | head -n1 | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/' || true)
+          echo "Detected NDK version: ${NDK_VER:-default}"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          if [ -n "$NDK_VER" ]; then
+            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;${NDK_VER}" "cmake;3.22.1" || true
+          else
+            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.3.11579264" "cmake;3.22.1" || true
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build EmuMPCG v1.0 Bionic Release APK
+        working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ "$HAS_KEYSTORE" = "true" ]; then
-            gradle :app:assembleRelease
-          else
-            gradle :app:assembleDebug
-          fi
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Upload APK artifact
+      - name: Collect built APK
+        run: |
+          mkdir -p dist
+          APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Built APK: $APK_FILE"
+          ls -lh "$APK_FILE"
+          cp "$APK_FILE" dist/EmuMPCG-v1.0-Bionic.apk
+
+      - name: Upload EmuMPCG v1.0 Bionic APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v0.5-apk
-          path: app/build/outputs/apk/**/*.apk
-          retention-days: 14
+          name: EmuMPCG-v1.0-Bionic-APK
+          path: dist/EmuMPCG-v1.0-Bionic.apk
+          retention-days: 30
