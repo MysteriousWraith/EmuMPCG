@@ -1,16 +1,9 @@
-# EmuMPCG v1.0 Bionic (Real PC Game Engine)
+# EmuMPCG v1.1 Bionic
 
-Полноценный автономный эмулятор ПК-игр для Android (оптимизировано под POCO F6 — Snapdragon 8s Gen 3 / Adreno 735 / 120 Гц), собранный на базе открытого движка **Winlator Bionic / Ludashi Plus** (`TripleJ160/Winlator-Ludashi-Plus`, ветка `ludashi-3.0`).
+PC Game Emulator for Android (arm64-v8a) built on Winlator Bionic / Ludashi Plus (`ludashi-3.0`) with Direct Android Compositing (DAC), Box64, FEXCore (ARM64EC), DXVK, VKD3D-Proton, and Turnip.
 
-## Что внутри v1.0 Bionic
-- **Реальный запуск Windows `.exe` игр** (x86_64 через **Box86/Box64** и Arm64EC через **FEXCore** + **Wine/Proton**).
-- **Direct-Render (DAC) / Trojan-Blit / Native X11** с адаптивной синхронизацией **120 Гц** (~3 мс задержка).
-- **Полный встроенный `imagefs`** (Wine/Proton, Box64, FEXCore, DXVK, VKD3D, Turnip, PulseAudio) — APK весит ~500 МБ и запускает реальные 3D-игры без Termux.
-- **Устанавливается как `EmuMPCG` (`com.emumpcg.launcher`)** по твоей постоянной подписи `emumpcg.jks` — не конфликтует с установленным Winlator Ludashi.
-
-## Благодарности (Open-Source Credits)
-- Winlator by brunodev85
-- Winlator Bionic by Pipetto-crypto
-- Winlator CMod by CoffinColors
-- Winlator Ludashi / Plus by StevenMXZ & TripleJ160
-- Wine, Proton, Box64, FEXCore, Mesa Turnip, DXVK, VKD3D
+## What's New in v1.1 Bionic
+- **Cyber-Neon UI Theme**: Deep Obsidian (`#0F172A` / `#060912`) + Electric Cyan (`#38BDF8`) & Neon Purple (`#8B5CF6`) palette with Dark Mode enabled by default.
+- **Custom EmuMPCG Launcher Icon**: High-DPI anti-aliased Cyber-Neon icons across all densities (`mdpi`–`xxxhdpi`) + adaptive icon.
+- **Russian UI Localization**: Native `values-ru/strings.xml` translation for core navigation, containers, settings, DAC pipeline, and controls.
+- **Isolated Storage Path**: Uses `/storage/emulated/0/EmuMPCG` by default so files and exported shortcuts never clash with Winlator.

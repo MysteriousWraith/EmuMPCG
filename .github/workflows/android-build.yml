@@ -1,4 +1,4 @@
-name: Build EmuMPCG v1.0 Bionic APK
+name: Build EmuMPCG v1.1 Bionic APK
 
 on:
   push:
@@ -34,7 +34,6 @@ jobs:
           git clone --recursive --branch ludashi-3.0 https://github.com/TripleJ160/Winlator-Ludashi-Plus.git engine
           cd engine
           git submodule update --init --recursive || true
-          # Ensure adrenotools/lib/linkernsbypass is present (often missing when vendored without nested .gitmodules)
           LINKER_DIR="app/src/main/cpp/adrenotools/lib/linkernsbypass"
           if [ ! -f "$LINKER_DIR/CMakeLists.txt" ]; then
             rm -rf "$LINKER_DIR"
@@ -59,7 +58,7 @@ jobs:
               print("imagefs not in git repo — fetching latest release APK from TripleJ160/Winlator-Ludashi-Plus...")
               req = urllib.request.Request(
                   "https://api.github.com/repos/TripleJ160/Winlator-Ludashi-Plus/releases/latest",
-                  headers={"User-Agent": "EmuMPCG-CI/1.0", "Accept": "application/vnd.github+json"}
+                  headers={"User-Agent": "EmuMPCG-CI/1.1", "Accept": "application/vnd.github+json"}
               )
               with urllib.request.urlopen(req, timeout=30) as resp:
                   rel = json.loads(resp.read().decode("utf-8"))
@@ -106,7 +105,7 @@ jobs:
             echo "WARNING: KEYSTORE_BASE64 secret not set, APK will be unsigned or debug-signed"
           fi
 
-      - name: Rebrand engine to EmuMPCG, fix PNG resources & apply permanent signing
+      - name: Apply EmuMPCG v1.1 customization (Cyber-Neon Theme, Icons, Russian UI, POCO F6 Defaults, Signing)
         run: |
           python3 scripts/rebrand_emumpcg.py
 
@@ -127,7 +126,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmuMPCG v1.0 Bionic Release APK
+      - name: Build EmuMPCG v1.1 Bionic Release APK
         working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -143,11 +142,11 @@ jobs:
           APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" | head -n 1)
           echo "Built APK: $APK_FILE"
           ls -lh "$APK_FILE"
-          cp "$APK_FILE" dist/EmuMPCG-v1.0-Bionic.apk
+          cp "$APK_FILE" dist/EmuMPCG-v1.1-Bionic.apk
 
-      - name: Upload EmuMPCG v1.0 Bionic APK Artifact
+      - name: Upload EmuMPCG v1.1 Bionic APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v1.0-Bionic-APK
-          path: dist/EmuMPCG-v1.0-Bionic.apk
+          name: EmuMPCG-v1.1-Bionic-APK
+          path: dist/EmuMPCG-v1.1-Bionic.apk
           retention-days: 30
