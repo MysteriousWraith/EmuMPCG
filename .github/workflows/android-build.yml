@@ -1,4 +1,4 @@
-name: Build EmuMPCG v2.1 Bionic (Cyber-Neon + POCO F6 + Auto-Update)
+name: Build EmuMPCG v2.2 Bionic (Full Russian UI + Cyber-Neon + Game Configs)
 
 on:
   push:
@@ -48,57 +48,6 @@ jobs:
           rm -f local.properties app/local.properties
           ls -la
 
-      - name: Fetch runtime assets if missing (imagefs, Proton, FEXCore, Box64, Win-FG, Turnip)
-        run: |
-          python3 - << 'EOF'
-          import json, os, urllib.request, zipfile
-
-          assets_dir = "engine/app/src/main/assets"
-          os.makedirs(assets_dir, exist_ok=True)
-          existing = os.listdir(assets_dir)
-          has_imagefs = any("imagefs" in f.lower() for f in existing)
-          print("Existing assets in git:", existing[:25])
-
-          if False and not has_imagefs:
-              print("imagefs not in git repo — fetching latest release APK from The412Banner/Bannerlator...")
-              req = urllib.request.Request(
-                  "https://api.github.com/repos/The412Banner/Bannerlator/releases/latest",
-                  headers={"User-Agent": "EmuMPCG-CI/2.1", "Accept": "application/vnd.github+json"}
-              )
-              with urllib.request.urlopen(req, timeout=30) as resp:
-                  rel = json.loads(resp.read().decode("utf-8"))
-              apk_url = None
-              for a in rel.get("assets", []):
-                  name = a.get("name", "").lower()
-                  if name.endswith(".apk") and ("standard" in name or "vanilla" in name or "banner" in name):
-                      apk_url = a["browser_download_url"]
-                      break
-              if not apk_url:
-                  for a in rel.get("assets", []):
-                      if a.get("name", "").lower().endswith(".apk"):
-                          apk_url = a["browser_download_url"]
-                          break
-              if apk_url:
-                  print("Downloading release APK for runtime assets:", apk_url)
-                  urllib.request.urlretrieve(apk_url, "upstream_release.apk")
-                  extracted = 0
-                  with zipfile.ZipFile("upstream_release.apk", "r") as zf:
-                      for info in zf.infolist():
-                          if info.filename.startswith("assets/") and not info.is_dir():
-                              rel_path = info.filename[len("assets/"):]
-                              if rel_path.startswith("dexopt/"):
-                                  continue
-                              dest = os.path.join(assets_dir, rel_path)
-                              if not os.path.exists(dest):
-                                  os.makedirs(os.path.dirname(dest), exist_ok=True)
-                                  with zf.open(info) as src, open(dest, "wb") as dst:
-                                      dst.write(src.read())
-                                  extracted += 1
-                  os.remove("upstream_release.apk")
-                  print(f"Extracted {extracted} runtime asset files into {assets_dir}")
-          EOF
-          ls -lh engine/app/src/main/assets | head -n 40
-
       - name: Decode permanent EmuMPCG signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -110,7 +59,7 @@ jobs:
             echo "WARNING: KEYSTORE_BASE64 secret not set"
           fi
 
-      - name: Apply EmuMPCG v2.1 upgrades (Cyber-Neon Compose, POCO F6 Presets, Driver Hub, In-App Updater, Russian UI)
+      - name: Apply EmuMPCG v2.2 upgrades (Full Russian XML + Compose UI, Cyber-Neon, POCO F6 Game Configs, Auto-Updater)
         run: |
           python3 scripts/rebrand_emumpcg.py
 
@@ -138,7 +87,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmuMPCG v2.1 Bionic Release APK
+      - name: Build EmuMPCG v2.2 Bionic Release APK
         working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -159,37 +108,37 @@ jobs:
           fi
           echo "Built APK: $APK_FILE"
           ls -lh "$APK_FILE"
-          cp "$APK_FILE" dist/EmuMPCG-v2.1-Bionic.apk
-          SHA256=$(sha256sum dist/EmuMPCG-v2.1-Bionic.apk | awk '{print $1}')
-          SIZE=$(stat -c%s dist/EmuMPCG-v2.1-Bionic.apk)
+          cp "$APK_FILE" dist/EmuMPCG-v2.2-Bionic.apk
+          SHA256=$(sha256sum dist/EmuMPCG-v2.2-Bionic.apk | awk '{print $1}')
+          SIZE=$(stat -c%s dist/EmuMPCG-v2.2-Bionic.apk)
           cat << EOF > dist/update.json
           {
-            "versionCode": 21,
-            "versionName": "2.1.0-EmuMPCG-Bionic",
-            "tag": "v2.1-bionic",
-            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.1-bionic/EmuMPCG-v2.1-Bionic.apk",
+            "versionCode": 22,
+            "versionName": "2.2.0-EmuMPCG-Bionic",
+            "tag": "v2.2-bionic",
+            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.2-bionic/EmuMPCG-v2.2-Bionic.apk",
             "sha256": "${SHA256}",
             "sizeBytes": ${SIZE},
-            "notes": "EmuMPCG v2.1 Bionic: Cyber-Neon Compose UI, POCO F6 Cold FrameGen & Max FPS presets, Driver/WCP Hub manifest, In-App Updater."
+            "notes": "EmuMPCG v2.2 Bionic: Полный русский интерфейс (XML + Jetpack Compose), расширенная тема Cyber-Neon, база конфигов игр под POCO F6 и правила автодиагностики вылетов."
           }
           EOF
           cat dist/update.json
 
-      - name: Publish direct APK + update.json to GitHub Releases (1-tap download, no ZIP!)
+      - name: Publish direct APK + update.json to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.1-bionic --yes || true
-          git tag -f v2.1-bionic
-          git push -f origin v2.1-bionic
-          gh release create v2.1-bionic dist/EmuMPCG-v2.1-Bionic.apk dist/update.json \
+          gh release delete v2.2-bionic --yes || true
+          git tag -f v2.2-bionic
+          git push -f origin v2.2-bionic
+          gh release create v2.2-bionic dist/EmuMPCG-v2.2-Bionic.apk dist/update.json \
             --latest \
-            --title "EmuMPCG v2.1 Bionic (Cyber-Neon + POCO F6 + FrameGen)" \
-            --notes "Прямая загрузка APK без ZIP! Что нового в v2.1: глубокий Cyber-Neon дизайн в Jetpack Compose, автообновление через MysteriousWraith/EmuMPCG Releases (update.json), профили POCO F6 (Холодный FrameGen 45->90 FPS, Max FPS 120 Гц, DX11/DX12), каталог драйверов Turnip/WCP и русский интерфейс."
+            --title "EmuMPCG v2.2 Bionic (Полный русский UI + Cyber-Neon + Конфиги игр)" \
+            --notes "Прямая загрузка APK без ZIP! Что нового в v2.2: полный перевод меню и экранов на русский (включая Jetpack Compose сайдбар, Настройки, Файловый менеджер, Менеджер сохранений, Внешний вид, Магазины и FrameGen), обновлённые акценты Cyber-Neon, база конфигов под популярные ПК-игры для POCO F6 и правила диагностики вылетов."
 
-      - name: Upload EmuMPCG v2.1 Bionic APK Artifact (backup)
+      - name: Upload EmuMPCG v2.2 Bionic APK Artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v2.1-Bionic-APK
-          path: dist/EmuMPCG-v2.1-Bionic.apk
+          name: EmuMPCG-v2.2-Bionic-APK
+          path: dist/EmuMPCG-v2.2-Bionic.apk
           retention-days: 30

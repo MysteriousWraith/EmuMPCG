@@ -1,8 +1,8 @@
-# EmuMPCG v2.1 Bionic (Cyber-Neon + POCO F6 + FrameGen + Auto-Update)
+# EmuMPCG v2.2 Bionic (Полный русский UI + Cyber-Neon + Конфиги игр)
 
-## What's New in v2.1 Bionic (`versionCode 21`)
-- **In-App Auto-Updater**: Repoints built-in updater to `MysteriousWraith/EmuMPCG` GitHub Releases and auto-publishes `update.json` + direct `EmuMPCG-v2.1-Bionic.apk` (no ZIP needed!).
-- **Deep Cyber-Neon Compose UI**: Patches Kotlin Jetpack Compose `Theme`/`Color` files + XML to Deep Obsidian (`#060912` / `#0F172A`), Cyber Cyan (`#38BDF8`), and Neon Purple (`#8B5CF6`).
-- **POCO F6 (Snapdragon 8s Gen 3 / Adreno 735) Presets**: Bundles `emumpcg_presets_pocof6.json` including **Cold FrameGen (45 -> 90 FPS via Win-FG 2x)**, **Max FPS 120 Hz**, **Heavy DX11/DX12 + NeuralScale**, and **Classic DX9**.
-- **EmuMPCG Driver & WCP Hub Manifest**: Bundles curated sources (`Kimchi`, `Mr. Purple`, `Weab-Chan`, `Winlator-Contents`).
-- **All v2.0 CI Fixes Included**: Builds `bannerin` Rust native lib (`aarch64-linux-android`), skips duplicate `values-ru/*.xml` keys (`strings_neuralscale.xml`), disables PNG crunching, and signs permanently with `emumpcg.jks`.
+## Что нового в v2.2 Bionic (`versionCode 22`)
+- **Полный русский интерфейс (XML + Jetpack Compose):** бережное слияние всех существующих русских строк `values-ru/strings.xml` + перевод 150+ ключевых пунктов меню + безопасный перевод зашитых английских подписей прямо в Kotlin Compose (боковое меню: Игры, Контейнеры, Файловый менеджер, Менеджер сохранений, Настройки, Внешний вид, Управление, Компоненты, Магазины).
+- **Расширенный Cyber-Neon в Compose:** перекрашены стандартные синие акценты (`#2563EB` / `#3B82F6` / `#2962FF` / `#1976D2`) в фирменный кибер-циан `#38BDF8` и глубокий обсидиан.
+- **База конфигов под популярные игры (`emumpcg_game_configs.json`):** GTA V, The Witcher 3, Skyrim SE, Fallout 4, Resident Evil 2/4, Hollow Knight, Dark Souls III / Elden Ring под Adreno 735 (POCO F6).
+- **Правила автодиагностики вылетов (`emumpcg_crash_rules.json`):** разбор типовых ошибок VC++, DirectX, Vulkan/Turnip, EMFILE, OOM.
+- **Чистый workflow:** убрана лишняя докачка через GitHub API (сборка быстрее и без 403 rate limit), прямой `.apk` + `update.json` публикуются в GitHub Releases.
