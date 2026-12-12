@@ -14,9 +14,12 @@ jobs:
       - name: Checkout EmuMPCG repository
         uses: actions/checkout@v4
 
-      - name: Free disk space on runner
+      - name: Free disk space & install native build tools (glslangValidator, Pillow)
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/25.* /opt/ghc || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools python3-pil
+          which glslangValidator
           df -h
 
       - name: Set up JDK 17
@@ -25,14 +28,21 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Clone open-source Winlator Bionic / Ludashi Plus engine with submodules
+      - name: Clone open-source Winlator Bionic / Ludashi Plus engine with all submodules
         run: |
           rm -rf engine
-          git clone --recursive --depth 1 --shallow-submodules --branch ludashi-3.0 https://github.com/TripleJ160/Winlator-Ludashi-Plus.git engine
+          git clone --recursive --branch ludashi-3.0 https://github.com/TripleJ160/Winlator-Ludashi-Plus.git engine
           cd engine
-          git submodule update --init --recursive
-          git submodule status || true
-          ls -la
+          git submodule update --init --recursive || true
+          # Ensure adrenotools/lib/linkernsbypass is present (often missing when vendored without nested .gitmodules)
+          LINKER_DIR="app/src/main/cpp/adrenotools/lib/linkernsbypass"
+          if [ ! -f "$LINKER_DIR/CMakeLists.txt" ]; then
+            rm -rf "$LINKER_DIR"
+            mkdir -p "$(dirname "$LINKER_DIR")"
+            git clone --depth 1 https://github.com/bylaws/liblinkernsbypass.git "$LINKER_DIR"
+          fi
+          rm -f local.properties app/local.properties
+          ls -la "$LINKER_DIR"
 
       - name: Fetch full runtime assets (imagefs, Wine/Proton, Box64, FEXCore, DXVK, Turnip)
         run: |
@@ -96,7 +106,7 @@ jobs:
             echo "WARNING: KEYSTORE_BASE64 secret not set, APK will be unsigned or debug-signed"
           fi
 
-      - name: Rebrand engine to EmuMPCG & apply permanent signing + Maven mirror
+      - name: Rebrand engine to EmuMPCG, fix PNG resources & apply permanent signing
         run: |
           python3 scripts/rebrand_emumpcg.py
 
@@ -107,6 +117,9 @@ jobs:
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
           if [ -n "$NDK_VER" ]; then
             $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;${NDK_VER}" "cmake;3.22.1" || true
+            if [ -d "$ANDROID_HOME/ndk/${NDK_VER}/shader-tools/linux-x86_64" ]; then
+              echo "$ANDROID_HOME/ndk/${NDK_VER}/shader-tools/linux-x86_64" >> $GITHUB_PATH
+            fi
           else
             $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.3.11579264" "cmake;3.22.1" || true
           fi
@@ -122,14 +135,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --console=plain || {
-            echo "=== CMake / Native Diagnostics ==="
-            find app/.cxx -name "metadata_generation_command.txt" -o -name "cmake_output.txt" -o -name "CMakeError.log" 2>/dev/null | while read f; do
-              echo "--- $f ---"
-              tail -n 60 "$f" || true
-            done
-            exit 1
-          }
+          ./gradlew assembleRelease --no-daemon --console=plain
 
       - name: Collect built APK
         run: |
