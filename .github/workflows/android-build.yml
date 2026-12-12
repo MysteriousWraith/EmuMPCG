@@ -1,4 +1,4 @@
-name: Build EmuMPCG v2.2 Bionic (Full Russian UI + Cyber-Neon + Game Configs)
+name: Build EmuMPCG v2.5 Bionic (Console UI + Adreno 735 Boost + Fix-Packs + Covers + Wizard)
 
 on:
   push:
@@ -59,7 +59,7 @@ jobs:
             echo "WARNING: KEYSTORE_BASE64 secret not set"
           fi
 
-      - name: Apply EmuMPCG v2.2 upgrades (Full Russian XML + Compose UI, Cyber-Neon, POCO F6 Game Configs, Auto-Updater)
+      - name: Apply EmuMPCG v2.5 upgrades (OLED Cyber-Neon UI, Adreno 735 Core Env Boost, Console Hub, 100% RU)
         run: |
           python3 scripts/rebrand_emumpcg.py
 
@@ -87,7 +87,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmuMPCG v2.2 Bionic Release APK
+      - name: Build EmuMPCG v2.5 Bionic Release APK
         working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -108,18 +108,18 @@ jobs:
           fi
           echo "Built APK: $APK_FILE"
           ls -lh "$APK_FILE"
-          cp "$APK_FILE" dist/EmuMPCG-v2.2-Bionic.apk
-          SHA256=$(sha256sum dist/EmuMPCG-v2.2-Bionic.apk | awk '{print $1}')
-          SIZE=$(stat -c%s dist/EmuMPCG-v2.2-Bionic.apk)
+          cp "$APK_FILE" dist/EmuMPCG-v2.5-Bionic.apk
+          SHA256=$(sha256sum dist/EmuMPCG-v2.5-Bionic.apk | awk '{print $1}')
+          SIZE=$(stat -c%s dist/EmuMPCG-v2.5-Bionic.apk)
           cat << EOF > dist/update.json
           {
-            "versionCode": 22,
-            "versionName": "2.2.0-EmuMPCG-Bionic",
-            "tag": "v2.2-bionic",
-            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.2-bionic/EmuMPCG-v2.2-Bionic.apk",
+            "versionCode": 25,
+            "versionName": "2.5.0-EmuMPCG-Bionic",
+            "tag": "v2.5-bionic",
+            "apkUrl": "https://github.com/MysteriousWraith/EmuMPCG/releases/download/v2.5-bionic/EmuMPCG-v2.5-Bionic.apk",
             "sha256": "${SHA256}",
             "sizeBytes": ${SIZE},
-            "notes": "EmuMPCG v2.2 Bionic: Полный русский интерфейс (XML + Jetpack Compose), расширенная тема Cyber-Neon, база конфигов игр под POCO F6 и правила автодиагностики вылетов."
+            "notes": "EmuMPCG v2.5 Bionic: Новый консольный OLED Cyber-Neon дизайн, нижняя навигация, буст ядра под Adreno 735 (sysmem/dmaheap/fast_yield/DXVK_HUD=none), 3 термо-профиля POCO F6, авто-деплой dxvk.conf в папку игры, авто-обложки игр, Fix-Pack (.reg) и мастер первого запуска."
           }
           EOF
           cat dist/update.json
@@ -128,17 +128,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete v2.2-bionic --yes || true
-          git tag -f v2.2-bionic
-          git push -f origin v2.2-bionic
-          gh release create v2.2-bionic dist/EmuMPCG-v2.2-Bionic.apk dist/update.json \
+          gh release delete v2.5-bionic --yes || true
+          git tag -f v2.5-bionic
+          git push -f origin v2.5-bionic
+          gh release create v2.5-bionic dist/EmuMPCG-v2.5-Bionic.apk dist/update.json \
             --latest \
-            --title "EmuMPCG v2.2 Bionic (Полный русский UI + Cyber-Neon + Конфиги игр)" \
-            --notes "Прямая загрузка APK без ZIP! Что нового в v2.2: полный перевод меню и экранов на русский (включая Jetpack Compose сайдбар, Настройки, Файловый менеджер, Менеджер сохранений, Внешний вид, Магазины и FrameGen), обновлённые акценты Cyber-Neon, база конфигов под популярные ПК-игры для POCO F6 и правила диагностики вылетов."
+            --title "EmuMPCG v2.5 Bionic (Консольный UI + Буст Adreno 735 + Fix-Pack + Обложки)" \
+            --notes "Прямая загрузка APK без ZIP! Новое в v2.5: консольный OLED Cyber-Neon дизайн с нижней панелью и термо-индикатором, зашитые в ядро флаги Adreno 735 (TU_DEBUG=noconform,sysmem, WRAPPER_DMAHEAP_CACHE=1, WINE_FAST_YIELD=1, DXVK_HUD=none), 3 термо-профиля POCO F6 (Тихий 45->90 / Баланс 60 / Турбо 120), деплой dxvk.conf прямо в папку игры, авто-подгрузка обложек игр, библиотека Fix-Pack (.reg) и мастер первого запуска."
 
-      - name: Upload EmuMPCG v2.2 Bionic APK Artifact (backup)
+      - name: Upload EmuMPCG v2.5 Bionic APK Artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v2.2-Bionic-APK
-          path: dist/EmuMPCG-v2.2-Bionic.apk
+          name: EmuMPCG-v2.5-Bionic-APK
+          path: dist/EmuMPCG-v2.5-Bionic.apk
           retention-days: 30
