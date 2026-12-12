@@ -41,10 +41,10 @@ class ContainerManager(context: Context) {
             appendLine("#!/system/bin/sh")
             appendLine("# EmuMPCG v0.5 Auto-Generated Launch Script for ${game.title}")
             env.forEach { (k, v) ->
-                val escaped = v.replace(""", "\"")
-                appendLine("export $k="$escaped"")
+                val escaped = v.replace("\"", "\\\"")
+                appendLine("export $k=\"$escaped\"")
             }
-            appendLine("taskset -c ${profile.cpuAffinity.mask} "$translatorBin" "$wineBin" "${game.executablePath}" ${game.arguments}".trim())
+            appendLine("taskset -c ${profile.cpuAffinity.mask} \"$translatorBin\" \"$wineBin\" \"${game.executablePath}\" ${game.arguments}".trim())
         }
         val file = getLaunchScriptFile(game.id)
         file.writeText(script)
