@@ -36,6 +36,10 @@ gradle = re.sub(
 gradle = re.sub(r'versionCode\s+\d+', 'versionCode 10', gradle, count=1)
 gradle = re.sub(r'versionName\s+["\'][^"\']+["\']', 'versionName "1.0.0-EmuMPCG-Bionic"', gradle, count=1)
 
+# Guard against upstream Untitled.jks or hardcoded release signingConfig
+gradle = gradle.replace("Untitled.jks", "release-signing.jks")
+gradle = re.sub(r'signingConfig\s+signingConfigs\.release\b', '// replaced by EmuMPCG signingConfig', gradle)
+
 # Inject permanent EmuMPCG signingConfig into android { ... }
 signing_snippet = '''
     signingConfigs {

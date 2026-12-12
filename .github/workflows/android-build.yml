@@ -25,12 +25,14 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Clone open-source Winlator Bionic / Ludashi Plus engine
+      - name: Clone open-source Winlator Bionic / Ludashi Plus engine with submodules
         run: |
           rm -rf engine
-          git clone --depth 1 --branch ludashi-3.0 https://github.com/TripleJ160/Winlator-Ludashi-Plus.git engine
-          ls -la engine
-          ls -la engine/app/src/main/assets || true
+          git clone --recursive --depth 1 --shallow-submodules --branch ludashi-3.0 https://github.com/TripleJ160/Winlator-Ludashi-Plus.git engine
+          cd engine
+          git submodule update --init --recursive
+          git submodule status || true
+          ls -la
 
       - name: Fetch full runtime assets (imagefs, Wine/Proton, Box64, FEXCore, DXVK, Turnip)
         run: |
@@ -70,6 +72,8 @@ jobs:
                   for info in zf.infolist():
                       if info.filename.startswith("assets/") and not info.is_dir():
                           rel_path = info.filename[len("assets/"):]
+                          if rel_path.startswith("dexopt/"):
+                              continue
                           dest = os.path.join(assets_dir, rel_path)
                           if not os.path.exists(dest):
                               os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -118,7 +122,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --console=plain
+          ./gradlew assembleRelease --no-daemon --console=plain || {
+            echo "=== CMake / Native Diagnostics ==="
+            find app/.cxx -name "metadata_generation_command.txt" -o -name "cmake_output.txt" -o -name "CMakeError.log" 2>/dev/null | while read f; do
+              echo "--- $f ---"
+              tail -n 60 "$f" || true
+            done
+            exit 1
+          }
 
       - name: Collect built APK
         run: |
