@@ -11,20 +11,26 @@ import java.util.zip.ZipInputStream
 
 object PackageDownloader {
 
-    suspend fun downloadAndInstallZip(
+    suspend fun downloadAndInstall(
         urlString: String,
         targetDir: File,
         tmpDir: File,
         onProgress: (Float, String) -> Unit
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            onProgress(0f, "Подключение...")
-            val tmpFile = File(tmpDir, "pkg_${System.currentTimeMillis()}.zip")
+            onProgress(0f, "Подключение к серверу...")
+            val ext = when {
+                urlString.endsWith(".zip", ignoreCase = true) -> ".zip"
+                urlString.endsWith(".tar.gz", ignoreCase = true) -> ".tar.gz"
+                urlString.endsWith(".tar.zst", ignoreCase = true) -> ".tar.zst"
+                else -> ".bin"
+            }
+            val tmpFile = File(tmpDir, "pkg_${System.currentTimeMillis()}$ext")
             val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "EmuMPCG-Android/0.2")
+                setRequestProperty("User-Agent", "EmuMPCG-Android/0.3")
             }
 
             try {
@@ -45,9 +51,9 @@ object PackageDownloader {
                             downloaded += read
                             if (totalBytes > 0) {
                                 val pct = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 0.85f)
-                                onProgress(pct, "Загрузка: ${downloaded / 1024} КБ")
+                                onProgress(pct, "Загрузка: ${downloaded / 1024} / ${totalBytes / 1024} КБ")
                             } else {
-                                onProgress(0.4f, "Загрузка: ${downloaded / 1024} КБ")
+                                onProgress(0.45f, "Загрузка: ${downloaded / 1024} КБ")
                             }
                         }
                     }
@@ -56,11 +62,11 @@ object PackageDownloader {
                 connection.disconnect()
             }
 
-            onProgress(0.9f, "Распаковка...")
+            onProgress(0.9f, "Установка пакета...")
             if (targetDir.exists()) targetDir.deleteRecursively()
             targetDir.mkdirs()
 
-            if (urlString.endsWith(".zip", ignoreCase = true)) {
+            if (ext == ".zip") {
                 val canonicalTarget = targetDir.canonicalPath
                 ZipInputStream(BufferedInputStream(tmpFile.inputStream())).use { zis ->
                     var entry = zis.nextEntry
@@ -81,12 +87,12 @@ object PackageDownloader {
                 }
                 tmpFile.delete()
             } else {
-                tmpFile.copyTo(File(targetDir, "payload.bin"), overwrite = true)
+                tmpFile.copyTo(File(targetDir, "archive$ext"), overwrite = true)
                 tmpFile.delete()
             }
 
             File(targetDir, ".installed").writeText("source=$urlString\n")
-            onProgress(1f, "Готово")
+            onProgress(1f, "Установлено")
         }
     }
 }

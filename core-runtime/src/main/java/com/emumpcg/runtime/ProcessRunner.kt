@@ -20,17 +20,15 @@ class ProcessRunner(private val context: Context) {
         profile: GameProfile,
         env: Map<String, String>
     ): Flow<String> = flow {
-        emit("[EmuMPCG v0.2] Запуск: ${game.title}")
-        emit("[EmuMPCG] EXE: ${game.executablePath}")
-        emit("[EmuMPCG] Профиль: ${profile.name} (${profile.resolution}, ${profile.driver.label})")
-        emit("[EmuMPCG] nativeLibraryDir: ${nativeLibDir().absolutePath}")
+        emit("[EmuMPCG v0.3] Старт сессии: ${game.title}")
+        emit("[EmuMPCG] Профиль: ${profile.name} | ${profile.resolution} | ${profile.fpsLimit} FPS")
+        emit("[EmuMPCG] CPU Affinity: ${profile.cpuAffinity.label} | BigBlock=${profile.bigBlock}")
+        emit("[EmuMPCG] Драйвер: ${profile.driver.label} (TU_DEBUG=${profile.tuDebug})")
 
         val loader = File(nativeLibDir(), "libemumpcg_loader.so")
         if (!loader.exists()) {
-            emit("[WARN] Нативный загрузчик libemumpcg_loader.so будет подключён на этапе v0.3.")
-            emit("[INFO] Переменные окружения (${env.size} шт.):")
-            env.forEach { (k, v) -> emit("  $k=$v") }
-            emit("[OK] Среда и ввод готовы. Попробуй сенсорные кнопки или геймпад.")
+            emit("[INFO] Нативный слой Wine+Box64+X11 подключается в v0.4.")
+            emit("[OK] Среда готова (${env.size} env-флагов). Тестируй стик, тачпад мыши и редактор кнопок!")
             return@flow
         }
 

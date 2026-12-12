@@ -18,7 +18,8 @@ class ContainerManager(context: Context) {
     }
 
     fun getPackageDir(pkg: RuntimePackage): File {
-        return File(packagesDir, "${pkg.type.name.lowercase()}_${pkg.id}")
+        val safeId = pkg.id.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(packagesDir, "${pkg.type.name.lowercase()}_$safeId")
     }
 
     fun isPackageInstalled(pkg: RuntimePackage): Boolean {

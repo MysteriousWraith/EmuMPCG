@@ -14,22 +14,22 @@ class X11SurfaceView @JvmOverloads constructor(
 ) : SurfaceView(context, attrs), SurfaceHolder.Callback {
 
     private var statusTitle: String = "EmuMPCG X11 Surface"
-    private var statusSubtitle: String = "Готово к подключению X11-сервера (v0.3)"
+    private var statusSubtitle: String = "Готово к подключению X11-сервера (v0.4)"
 
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#E2E8F0")
-        textSize = 48f
+        textSize = 46f
         textAlign = Paint.Align.CENTER
     }
 
     private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#94A3B8")
-        textSize = 30f
+        color = Color.parseColor("#38BDF8")
+        textSize = 28f
         textAlign = Paint.Align.CENTER
     }
 
     private val gridPaint = Paint().apply {
-        color = Color.parseColor("#1E293B")
+        color = Color.parseColor("#131C31")
         strokeWidth = 2f
     }
 
@@ -52,14 +52,14 @@ class X11SurfaceView @JvmOverloads constructor(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        // Нативный X11 surface release (v0.3)
+        // Нативный X11 surface release (v0.4)
     }
 
     private fun drawFrame() {
         val canvas: Canvas = holder.lockCanvas() ?: return
         try {
-            canvas.drawColor(Color.parseColor("#0B1120"))
-            val step = 80f
+            canvas.drawColor(Color.parseColor("#070B14"))
+            val step = 72f
             var x = 0f
             while (x < width) {
                 canvas.drawLine(x, 0f, x, height.toFloat(), gridPaint)
@@ -73,7 +73,7 @@ class X11SurfaceView @JvmOverloads constructor(
             val cx = width / 2f
             val cy = height / 2f
             canvas.drawText(statusTitle, cx, cy - 16f, titlePaint)
-            canvas.drawText(statusSubtitle, cx, cy + 36f, subPaint)
+            canvas.drawText(statusSubtitle, cx, cy + 32f, subPaint)
         } finally {
             holder.unlockCanvasAndPost(canvas)
         }
