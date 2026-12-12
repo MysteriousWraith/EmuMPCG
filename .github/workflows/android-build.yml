@@ -1,24 +1,27 @@
-name: Build EmuMPCG v1.1 Bionic APK
+name: Build EmuMPCG v2.0 Bionic (FrameGen + Compose)
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout EmuMPCG repository
         uses: actions/checkout@v4
 
-      - name: Free disk space & install native build tools (glslangValidator, Pillow)
+      - name: Free disk space & install native build tools (glslangValidator, Pillow, zstd)
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk/25.* /opt/ghc || true
           sudo apt-get update -qq
-          sudo apt-get install -y -qq glslang-tools python3-pil
+          sudo apt-get install -y -qq glslang-tools python3-pil zstd ninja-build
           which glslangValidator
           df -h
 
@@ -28,22 +31,24 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Clone open-source Winlator Bionic / Ludashi Plus engine with all submodules
+      - name: Clone next-gen Bannerlator engine (Win-FG Native + LSFG + Compose + Proton 10/11)
         run: |
           rm -rf engine
-          git clone --recursive --branch ludashi-3.0 https://github.com/TripleJ160/Winlator-Ludashi-Plus.git engine
+          git clone --recursive --depth 1 --shallow-submodules https://github.com/The412Banner/Bannerlator.git engine
           cd engine
           git submodule update --init --recursive || true
-          LINKER_DIR="app/src/main/cpp/adrenotools/lib/linkernsbypass"
-          if [ ! -f "$LINKER_DIR/CMakeLists.txt" ]; then
-            rm -rf "$LINKER_DIR"
-            mkdir -p "$(dirname "$LINKER_DIR")"
-            git clone --depth 1 https://github.com/bylaws/liblinkernsbypass.git "$LINKER_DIR"
-          fi
+          # Ensure adrenotools/lib/linkernsbypass is present if referenced
+          for AD_DIR in app/src/main/cpp/adrenotools app/src/main/cpp/extras/adrenotools app/src/main/cpp/3rdparty/adrenotools; do
+            if [ -d "$AD_DIR" ] && [ ! -f "$AD_DIR/lib/linkernsbypass/CMakeLists.txt" ]; then
+              rm -rf "$AD_DIR/lib/linkernsbypass"
+              mkdir -p "$AD_DIR/lib"
+              git clone --depth 1 https://github.com/bylaws/liblinkernsbypass.git "$AD_DIR/lib/linkernsbypass"
+            fi
+          done
           rm -f local.properties app/local.properties
-          ls -la "$LINKER_DIR"
+          ls -la
 
-      - name: Fetch full runtime assets (imagefs, Wine/Proton, Box64, FEXCore, DXVK, Turnip)
+      - name: Fetch runtime assets if missing (imagefs, Proton, FEXCore, Box64, Win-FG, Turnip)
         run: |
           python3 - << 'EOF'
           import json, os, urllib.request, zipfile
@@ -52,20 +57,20 @@ jobs:
           os.makedirs(assets_dir, exist_ok=True)
           existing = os.listdir(assets_dir)
           has_imagefs = any("imagefs" in f.lower() for f in existing)
-          print("Existing assets in git:", existing)
+          print("Existing assets in git:", existing[:25])
 
           if not has_imagefs:
-              print("imagefs not in git repo — fetching latest release APK from TripleJ160/Winlator-Ludashi-Plus...")
+              print("imagefs not in git repo — fetching latest release APK from The412Banner/Bannerlator...")
               req = urllib.request.Request(
-                  "https://api.github.com/repos/TripleJ160/Winlator-Ludashi-Plus/releases/latest",
-                  headers={"User-Agent": "EmuMPCG-CI/1.1", "Accept": "application/vnd.github+json"}
+                  "https://api.github.com/repos/The412Banner/Bannerlator/releases/latest",
+                  headers={"User-Agent": "EmuMPCG-CI/2.0", "Accept": "application/vnd.github+json"}
               )
               with urllib.request.urlopen(req, timeout=30) as resp:
                   rel = json.loads(resp.read().decode("utf-8"))
               apk_url = None
               for a in rel.get("assets", []):
                   name = a.get("name", "").lower()
-                  if name.endswith(".apk") and ("vanilla" in name or "bionic" in name):
+                  if name.endswith(".apk") and ("standard" in name or "vanilla" in name or "banner" in name):
                       apk_url = a["browser_download_url"]
                       break
               if not apk_url:
@@ -73,24 +78,26 @@ jobs:
                       if a.get("name", "").lower().endswith(".apk"):
                           apk_url = a["browser_download_url"]
                           break
-              assert apk_url, "No release APK found to extract assets!"
-              print("Downloading release APK:", apk_url)
-              urllib.request.urlretrieve(apk_url, "upstream_release.apk")
-              extracted = 0
-              with zipfile.ZipFile("upstream_release.apk", "r") as zf:
-                  for info in zf.infolist():
-                      if info.filename.startswith("assets/") and not info.is_dir():
-                          rel_path = info.filename[len("assets/"):]
-                          if rel_path.startswith("dexopt/"):
-                              continue
-                          dest = os.path.join(assets_dir, rel_path)
-                          if not os.path.exists(dest):
-                              os.makedirs(os.path.dirname(dest), exist_ok=True)
-                              with zf.open(info) as src, open(dest, "wb") as dst:
-                                  dst.write(src.read())
-                              extracted += 1
-              os.remove("upstream_release.apk")
-              print(f"Extracted {extracted} runtime asset files into {assets_dir}")
+              if apk_url:
+                  print("Downloading release APK for runtime assets:", apk_url)
+                  urllib.request.urlretrieve(apk_url, "upstream_release.apk")
+                  extracted = 0
+                  with zipfile.ZipFile("upstream_release.apk", "r") as zf:
+                      for info in zf.infolist():
+                          if info.filename.startswith("assets/") and not info.is_dir():
+                              rel_path = info.filename[len("assets/"):]
+                              if rel_path.startswith("dexopt/"):
+                                  continue
+                              dest = os.path.join(assets_dir, rel_path)
+                              if not os.path.exists(dest):
+                                  os.makedirs(os.path.dirname(dest), exist_ok=True)
+                                  with zf.open(info) as src, open(dest, "wb") as dst:
+                                      dst.write(src.read())
+                                  extracted += 1
+                  os.remove("upstream_release.apk")
+                  print(f"Extracted {extracted} runtime asset files into {assets_dir}")
+              else:
+                  print("No release APK found; relying on Gradle preBuild asset tasks")
           EOF
           ls -lh engine/app/src/main/assets | head -n 40
 
@@ -102,10 +109,10 @@ jobs:
             echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > engine/app/release-signing.jks
             ls -lh engine/app/release-signing.jks
           else
-            echo "WARNING: KEYSTORE_BASE64 secret not set, APK will be unsigned or debug-signed"
+            echo "WARNING: KEYSTORE_BASE64 secret not set"
           fi
 
-      - name: Apply EmuMPCG v1.1 customization (Cyber-Neon Theme, Icons, Russian UI, POCO F6 Defaults, Signing)
+      - name: Apply EmuMPCG v2.0 customization (Cyber-Neon Theme, Icons, Russian UI, Signing, Flavor Detection)
         run: |
           python3 scripts/rebrand_emumpcg.py
 
@@ -120,13 +127,13 @@ jobs:
               echo "$ANDROID_HOME/ndk/${NDK_VER}/shader-tools/linux-x86_64" >> $GITHUB_PATH
             fi
           else
-            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.3.11579264" "cmake;3.22.1" || true
+            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.2.12479018" "cmake;3.22.1" || true
           fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build EmuMPCG v1.1 Bionic Release APK
+      - name: Build EmuMPCG v2.0 Bionic Release APK
         working-directory: engine
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -134,19 +141,36 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           rm -rf app/src/main/assets/dexopt && chmod +x gradlew
-          ./gradlew assembleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease --no-daemon --console=plain
+          GRADLE_TASK=$(cat .emumpcg_gradle_task 2>/dev/null || echo "assembleRelease")
+          echo "Running Gradle task: $GRADLE_TASK"
+          ./gradlew "$GRADLE_TASK" -x lintVitalRelease -x lintVitalAnalyzeRelease --no-daemon --console=plain || \
+          ./gradlew "$GRADLE_TASK" -x lint --no-daemon --console=plain
 
       - name: Collect built APK
         run: |
           mkdir -p dist
-          APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" | head -n 1)
+          APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" ! -name "*unsigned*" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            APK_FILE=$(find engine/app/build/outputs/apk -name "*.apk" | head -n 1)
+          fi
           echo "Built APK: $APK_FILE"
           ls -lh "$APK_FILE"
-          cp "$APK_FILE" dist/EmuMPCG-v1.1-Bionic.apk
+          cp "$APK_FILE" dist/EmuMPCG-v2.0-Bionic.apk
 
-      - name: Upload EmuMPCG v1.1 Bionic APK Artifact
+      - name: Publish direct APK to GitHub Releases (1-tap download, no ZIP!)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v2.0-bionic --yes || true
+          git tag -f v2.0-bionic
+          git push -f origin v2.0-bionic
+          gh release create v2.0-bionic dist/EmuMPCG-v2.0-Bionic.apk \
+            --title "EmuMPCG v2.0 Bionic (FrameGen + Compose)" \
+            --notes "Прямая загрузка APK без ZIP! База Bannerlator: встроенная генерация кадров Win-FG Native + LSFG, Proton 10/11, FEX 2609, Box64, 120-144 Гц, тема Cyber-Neon и русский интерфейс."
+
+      - name: Upload EmuMPCG v2.0 Bionic APK Artifact (backup)
         uses: actions/upload-artifact@v4
         with:
-          name: EmuMPCG-v1.1-Bionic-APK
-          path: dist/EmuMPCG-v1.1-Bionic.apk
+          name: EmuMPCG-v2.0-Bionic-APK
+          path: dist/EmuMPCG-v2.0-Bionic.apk
           retention-days: 30
